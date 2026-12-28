@@ -159,6 +159,10 @@ public class FluidRenderer implements GLSurfaceView.Renderer {
     private volatile float audioTreble = 0f;
     private volatile float audioEnergy = 0f;
     private volatile boolean audioBeat = false;
+    private final float[] audioWaveform = new float[AudioReactor.WAVE_SAMPLES];
+    private final float[] audioWaveCopy = new float[AudioReactor.WAVE_SAMPLES];
+    private final Object audioWaveLock = new Object();
+    private float audioWaveSplatAccum = 0f;
 
     public FluidRenderer(FluidConfig initialConfig) {
         this.config = initialConfig.copy();
@@ -245,6 +249,13 @@ public class FluidRenderer implements GLSurfaceView.Renderer {
         this.audioTreble = treble;
         this.audioEnergy = energy;
         if (beat) this.audioBeat = true;
+    }
+
+    public void setAudioWaveformFromReactor(AudioReactor reactor) {
+        if (reactor == null) return;
+        synchronized (audioWaveLock) {
+            reactor.copyWaveform(audioWaveform);
+        }
     }
 
     public void queueParticleSpawn(float nx, float ny, float dx, float dy,
@@ -855,8 +866,96 @@ public class FluidRenderer implements GLSurfaceView.Renderer {
                 }
             }
 
+            // Snapshot live audio waveform for both fluid crest currents and waveform particles
+            boolean useAudioWave = cfg.audioEnabled;
+            if (useAudioWave) {
+                synchronized (audioWaveLock) {
+                    System.arraycopy(audioWaveform, 0, audioWaveCopy, 0, AudioReactor.WAVE_SAMPLES);
+                }
+            }
+
+            // Continuous waveform-driven fluid currents (works even when Auto-Motion is off!)
+            if (showFluid && cfg.audioEnabled && (cfg.audioAffectsForce || cfg.audioAffectsDye)) {
+                float fluidRe = cfg.audioFluidReact;
+                float effMid = Math.min(2.0f, audioMid * cfg.audioSensitivity);
+                float effTreble = Math.min(2.0f, audioTreble * cfg.audioSensitivity);
+                audioWaveSplatAccum += dt;
+                float waveDrive = Math.max(effAudioEnergy, effAudioBass * 0.85f);
+                if (waveDrive > 0.045f && audioWaveSplatAccum >= 0.032f) {
+                    audioWaveSplatAccum = 0f;
+                    int waveCount = 4;
+                    float wPhase = (simTime * (0.22f + effMid * 0.16f)) % 1f;
+                    for (int k = 0; k < waveCount; k++) {
+                        float t = (wPhase + k / (float) waveCount) % 1f;
+                        int wi = Math.max(0, Math.min(AudioReactor.WAVE_SAMPLES - 1,
+                                Math.round(t * (AudioReactor.WAVE_SAMPLES - 1))));
+                        float wv = audioWaveCopy[wi];
+                        float sx, sy, sdx, sdy;
+                        if (cfg.audioWaveMode == FluidConfig.AUDIO_WAVE_CIRCLE) {
+                            float ang = t * 6.2831855f;
+                            float r = 0.21f + Math.min(0.11f, effAudioBass * 0.085f) + wv * 0.10f;
+                            sx = 0.5f + ((float) Math.cos(ang) * r) / Math.max(0.4f, aspect);
+                            sy = 0.5f + (float) Math.sin(ang) * r;
+                            float push = (140f + 260f * (Math.abs(wv) + effAudioBass * 0.6f)) * fluidRe;
+                            sdx = (float) Math.cos(ang) * push * (wv >= 0f ? 1f : -0.45f);
+                            sdy = (float) Math.sin(ang) * push * (wv >= 0f ? 1f : -0.45f);
+                        } else if (cfg.audioWaveMode == FluidConfig.AUDIO_WAVE_MIRROR) {
+                            float sign = (k & 1) == 0 ? 1f : -1f;
+                            sx = 0.08f + t * 0.84f;
+                            float env = (float) Math.sin(t * 3.1415927f);
+                            sy = 0.50f + sign * (0.04f + Math.abs(wv) * 0.22f * env);
+                            float push = (120f + 240f * Math.abs(wv) + effAudioBass * 120f) * fluidRe;
+                            sdx = (float) Math.cos(simTime * 1.4f + k) * 55f * fluidRe;
+                            sdy = sign * push;
+                        } else if (cfg.audioWaveMode == FluidConfig.AUDIO_WAVE_SPECTRUM) {
+                            sx = 0.07f + t * 0.86f;
+                            sy = 0.22f + Math.min(0.35f, Math.abs(wv) * 0.28f);
+                            sdx = (float) Math.sin(simTime * 2f + k * 1.7f) * 35f * fluidRe;
+                            sdy = (160f + 320f * Math.abs(wv) + effAudioBass * 150f) * fluidRe;
+                        } else {
+                            // Ribbon & Drift: sweeping organic waves pushing upward/downward with waveform
+                            sx = 0.08f + t * 0.84f;
+                            float env = (float) Math.sin(t * 3.1415927f);
+                            sy = 0.50f + wv * 0.20f * (0.35f + 0.65f * env);
+                            float push = (135f + 290f * waveDrive) * fluidRe;
+                            sdx = ((t - 0.5f) * 90f + (float) Math.cos(simTime * 1.6f + k) * 50f) * fluidRe;
+                            sdy = (wv >= 0f ? 1f : -1f) * Math.max(0.35f, Math.abs(wv)) * push;
+                        }
+                        if (!cfg.audioAffectsForce) { sdx *= 0.15f; sdy *= 0.15f; }
+                        float[] rgb = pickFluidColor((t + simTime * 0.08f + effTreble * 0.08f) % 1f,
+                                0.55f + 0.35f * waveDrive);
+                        float dyeMul = cfg.audioAffectsDye
+                                ? cfg.dyeIntensity * (0.12f + 0.16f * waveDrive) * Math.min(1.8f, fluidRe)
+                                : 0f;
+                        applySplatInternal(sx, sy, sdx, sdy,
+                                rgb[0] * dyeMul, rgb[1] * dyeMul, rgb[2] * dyeMul,
+                                cfg.brushRadius * (1.05f + effAudioBass * 0.35f),
+                                0, 0f, false, !cfg.audioAffectsDye, cfg.symmetryMode, true);
+                    }
+                }
+            }
+
             if (beatNow) {
-                triggerBurst(1 + (effAudioBass > 1.1f ? 1 : 0));
+                float fluidRe = Math.max(0.25f, cfg.audioFluidReact);
+                if (showFluid) {
+                    int pulses = effAudioBass > 1.1f ? 3 : 2;
+                    for (int k = 0; k < pulses; k++) {
+                        float bx = pulses == 2 ? (k == 0 ? 0.32f : 0.68f) : (0.24f + k * 0.26f);
+                        float by = (cfg.audioWaveMode == FluidConfig.AUDIO_WAVE_SPECTRUM) ? 0.26f : 0.50f;
+                        float ang = (float) (simTime * 2.1 + k * 2.09);
+                        float bPush = (280f + effAudioBass * 220f) * fluidRe;
+                        float[] rgb = pickFluidColor((k / (float) pulses + simTime * 0.15f) % 1f, 0.9f);
+                        float dm = cfg.audioAffectsDye ? cfg.dyeIntensity * 0.42f * Math.min(1.8f, fluidRe) : 0f;
+                        applySplatInternal(bx, by,
+                                (float) Math.cos(ang) * bPush,
+                                (float) Math.sin(ang) * bPush,
+                                rgb[0] * dm, rgb[1] * dm, rgb[2] * dm,
+                                cfg.brushRadius * 1.65f, 0, 0f, false, !cfg.audioAffectsDye,
+                                cfg.symmetryMode, true);
+                    }
+                } else {
+                    triggerBurst(1 + (effAudioBass > 1.1f ? 1 : 0));
+                }
             }
 
             SplatCmd cmd;
@@ -887,6 +986,16 @@ public class FluidRenderer implements GLSurfaceView.Renderer {
             // Dual-mode ParticleEngine physics step (works WITH and WITHOUT fluid!)
             if (showParticles) {
                 stepParticles(cfg, dt, effAudioEnergy, fCount, !showFluid);
+                if (cfg.audioEnabled && cfg.audioAffectsParticles
+                        && cfg.audioWaveMode != FluidConfig.AUDIO_WAVE_DRIFT) {
+                    float effMid = Math.min(2.0f, audioMid * cfg.audioSensitivity);
+                    float effTreble = Math.min(2.0f, audioTreble * cfg.audioSensitivity);
+                    particleEngine.applyWaveformGuide(
+                            dt, aspect, cfg.particleCount,
+                            audioWaveCopy, cfg.audioWaveMode, cfg.audioWaveStrength,
+                            effAudioBass, effMid, effTreble, effAudioEnergy
+                    );
+                }
             }
         }
 

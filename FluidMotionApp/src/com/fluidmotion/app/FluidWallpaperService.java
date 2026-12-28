@@ -30,6 +30,8 @@ public class FluidWallpaperService extends WallpaperService {
         private GLThread glThread;
         private FluidRenderer renderer;
         private FluidConfig config;
+        private AudioReactor audioReactor;
+        private boolean isVisible = false;
         private SensorManager sensorManager;
         private Sensor accelerometer;
         private SharedPreferences prefs;
@@ -49,10 +51,29 @@ public class FluidWallpaperService extends WallpaperService {
             config = PresetStore.loadActiveConfig(FluidWallpaperService.this);
             renderer = new FluidRenderer(config);
             renderer.setFields(PresetStore.loadActiveFields(FluidWallpaperService.this));
+            audioReactor = new AudioReactor(FluidWallpaperService.this,
+                    (bass, mid, treble, energy, beat) -> {
+                        if (renderer != null) {
+                            renderer.setAudioLevels(bass, mid, treble, energy, beat);
+                            renderer.setAudioWaveformFromReactor(audioReactor);
+                        }
+                    });
 
             sensorManager = (SensorManager) getSystemService(SENSOR_SERVICE);
             if (sensorManager != null) {
                 accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            }
+        }
+
+        private void syncWallpaperAudio() {
+            if (audioReactor == null || config == null) return;
+            boolean want = isVisible && config.audioEnabled && config.audioWallpaper
+                    && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if (want) {
+                audioReactor.start(config.audioSource);
+            } else {
+                audioReactor.stop();
             }
         }
 
@@ -64,6 +85,7 @@ public class FluidWallpaperService extends WallpaperService {
                     renderer.setConfig(config);
                     renderer.setFields(PresetStore.loadActiveFields(FluidWallpaperService.this));
                 }
+                syncWallpaperAudio();
             }
         }
 
@@ -82,6 +104,7 @@ public class FluidWallpaperService extends WallpaperService {
         @Override
         public void onVisibilityChanged(boolean visible) {
             super.onVisibilityChanged(visible);
+            isVisible = visible;
             android.util.Log.i("FluidiaGL", "Wallpaper onVisibilityChanged visible=" + visible);
             if (visible && renderer != null) renderer.resetFrameTimer();
             if (glThread != null) glThread.setPaused(!visible);
@@ -90,6 +113,7 @@ public class FluidWallpaperService extends WallpaperService {
             } else if (sensorManager != null) {
                 sensorManager.unregisterListener(this);
             }
+            syncWallpaperAudio();
         }
 
         @Override
@@ -180,6 +204,7 @@ public class FluidWallpaperService extends WallpaperService {
         @Override
         public void onDestroy() {
             stopGLThread();
+            if (audioReactor != null) audioReactor.stop();
             if (sensorManager != null) sensorManager.unregisterListener(this);
             if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(this);
             super.onDestroy();

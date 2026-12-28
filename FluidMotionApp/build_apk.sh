@@ -14,7 +14,7 @@ APKSIGNER="$BUILD_TOOLS/apksigner"
 KEYSTORE="${KEYSTORE:-$PROJECT_DIR/fluidia-debug.jks}"
 KEY_ALIAS="${KEY_ALIAS:-fluidia}"
 KEY_PASS="${KEY_PASS:-android}"
-OUT_APK="${OUT_APK:-$PROJECT_DIR/../Fluidia.apk}"
+OUT_APK="${OUT_APK:-$PROJECT_DIR/../Fluidworks.apk}"
 
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR/compiled_res" "$BUILD_DIR/gen" "$BUILD_DIR/classes" "$BUILD_DIR/dex"

@@ -29,7 +29,9 @@ public class ColorPickerDialog {
             0xFF000000, 0xFF07080F, 0xFF141824, 0xFFF5F1E8, 0xFFFFFFFF,
             0xFF00F0FF, 0xFF38BDF8, 0xFF2563EB, 0xFF6366F1, 0xFFA855F7,
             0xFFFF2E93, 0xFFFF1744, 0xFFFF6D00, 0xFFFFD600, 0xFF00E676,
-            0xFF14B8A6, 0xFF84CC16, 0xFFD97706, 0xFFEC4899, 0xFF94A3B8
+            0xFF14B8A6, 0xFF84CC16, 0xFFD97706, 0xFFEC4899, 0xFF94A3B8,
+            0xFFE8E4DA, 0xFFC5C2B9, 0xFF9C9A93, 0xFF9EB5A3, 0xFF8BA7B5,
+            0xFF9BA3C2, 0xFFC9B6A2, 0xFFD8A29A, 0xFF5D6A62, 0xFF1F2229
     };
 
     public static void show(Context ctx, String title, int initialColor, OnColorSelected callback) {
@@ -155,8 +157,8 @@ public class ColorPickerDialog {
             } catch (Exception ignored) {}
         });
 
-        // Quick swatches (2 rows of 10)
-        for (int row = 0; row < 2; row++) {
+        // Quick swatches (3 rows of 10: Neutrals, Vivid, Zen/Muted)
+        for (int row = 0; row < 3; row++) {
             LinearLayout swRow = new LinearLayout(ctx);
             swRow.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(

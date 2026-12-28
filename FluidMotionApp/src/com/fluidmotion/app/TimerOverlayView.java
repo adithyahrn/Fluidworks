@@ -2,6 +2,7 @@ package com.fluidmotion.app;
 
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
@@ -9,6 +10,7 @@ import android.graphics.Paint;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.SweepGradient;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioAttributes;
@@ -26,26 +28,25 @@ import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.Switch;
 import android.widget.TextView;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
 /**
- * Fully rewritten zen Timer & Stopwatch screen with pixel-exact centering:
- * - Full-bleed edge-to-edge radial vignette (never clipped by system bar insets)
- * - FrameLayout top bar so the Timer | Stopwatch segmented pill is mathematically
- *   centered regardless of left/right button widths
- * - Non-clipping watch-face dial (60 hairline ticks, inner ring, breathing halo,
- *   glowing progress arc, luminous tip bead, expanding ripple echoes)
- * - Optically centered serif time readout (includeFontPadding=false, proportional sizing)
- * - Smooth vertical glide to true screen center when entering Quiet mode
- * - Symmetrically centered controls dock with max-width cap for wide screens,
- *   zero-gap Stopwatch lap card, active duration chips, 4 breath cadences,
- *   Chime and Dim toggles, and tappable session intention label.
- *
- * Does not touch simulation physics or renderer code.
+ * Refined horological zen Timer & Stopwatch screen (v2.8.0):
+ * - Full-bleed edge-to-edge ambient vignette tuned to active UI theme surface
+ * - FrameLayout top bar guaranteeing pixel-exact centered Timer | Stopwatch pill
+ * - 6 Dial Styles: Watch Ticks, Minimal Ring, Dots, Arc Only, Compass, Orbit
+ * - Optional luminous gradient arc, tip bead, breathing halo & ripple echoes
+ * - Optional finish-time / percent micro-meta readout below the time
+ * - Glassmorphic bottom control dock (toggleable) & full in-screen Style sheet
+ * - Smooth vertical glide to true screen center in Quiet mode
  */
 public class TimerOverlayView extends FrameLayout {
     public interface Callbacks {
@@ -54,30 +55,67 @@ public class TimerOverlayView extends FrameLayout {
         void onTimerPulse();
     }
 
-    private static final String[] INTENTIONS = {"stillness", "deep focus", "breathe", "rest", "read"};
-    private static final int[] PRESET_MINUTES = {1, 3, 5, 10, 15, 25, 45};
+    private static final String[] INTENTIONS = {"stillness", "deep focus", "breathe", "rest", "read", "create"};
+    private static final int[] PRESET_MINUTES = {1, 3, 5, 10, 15, 20, 25, 45, 60};
     private static final String[] BACKDROP_NAMES = {
-            "Midnight Zen", "Ocean", "Aurora Silk", "Bioluminescent", "Obsidian Gold", "Stardust"
+            "Midnight Zen", "Matcha Mist", "Kyoto Rain", "Moonlit Pond",
+            "Ocean", "Aurora Silk", "Terracotta Dusk", "Obsidian Gold", "Stardust"
     };
     private static final String[] BACKDROP_LABELS = {
-            "Zen", "Ocean", "Aurora", "Abyss", "Gold", "Particles"
+            "Zen", "Matcha", "Kyoto", "Moonlit",
+            "Ocean", "Aurora", "Clay", "Gold", "Stars"
     };
+    private static final String[] DIAL_LABELS = {"Ticks", "Ring", "Dots", "Arc", "Compass", "Orbit"};
+    private static final String[] META_LABELS = {"Off", "Ends At", "Percent", "Both"};
+    private static final SimpleDateFormat END_TIME_FMT = new SimpleDateFormat("h:mm a", Locale.getDefault());
 
     private final Context ctx;
     private final Callbacks cb;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final DecelerateInterpolator decel = new DecelerateInterpolator(1.8f);
+    private FluidConfig boundConfig;
+    private Runnable onStyleChanged;
 
     private boolean isStopwatch = false;
     private boolean running = false;
     private boolean focusHidden = false;
     private boolean chimeEnabled = true;
     private boolean dimEnabled = true;
-    private int breathMode = 0; // 0=Off, 1=4-4-4-4, 2=4-7-8, 3=5-5
+    private int breathMode = 0; // 0=Off, 1=4-4-4-4, 2=4-7-8, 3=5-5, 4=Custom
     private int intentionIdx = 0;
     private int selectedMinutes = 5;
     private String activeBackdrop = "Midnight Zen";
     private boolean halfwayChimeDone = false;
+
+    // Live style customization from FluidConfig
+    private int surfaceRgb = 0x0E0F13;
+    private int accentColor = 0xFFE8E4DA;
+    private int accentFgColor = 0xFF141518;
+    private int inkColor = 0xFFEFECE4;
+    private int mutedColor = 0xFF9C9A93;
+    private int strokeColor = 0x22EFECE4;
+    private boolean lightTheme = false;
+    private float cornerScale = 1.0f;
+    private int dialStyle = FluidConfig.DIAL_TICKS;
+    private float ringWidthScale = 1.0f;
+    private float ringSizeScale = 1.0f;
+    private float textScale = 1.0f;
+    private float vignetteMaxAlpha = 1.0f;
+    private boolean showIntention = true;
+    private String customIntention = "";
+    private int showMeta = FluidConfig.TMETA_END_TIME;
+    private boolean glassDock = true;
+    private boolean arcGradient = true;
+    private boolean showBead = true;
+    private boolean showEchoes = true;
+    private boolean autoQuiet = false;
+    private boolean halfwayBellEnabled = true;
+    private double chimeBaseFreq = 396.0;
+    private float chimeVolume = 0.75f;
+    private int breathInSec = 4;
+    private int breathHold1Sec = 4;
+    private int breathOutSec = 6;
+    private int breathHold2Sec = 0;
 
     private int safeTopPx;
     private int safeBotPx;
@@ -90,34 +128,46 @@ public class TimerOverlayView extends FrameLayout {
 
     // Stopwatch state
     private long swElapsedMs = 0L;
-    private final List<String[]> laps = new ArrayList<>(); // [tag, formattedTime]
+    private final List<String[]> laps = new ArrayList<>();
 
-    // Layout & UI elements
+    // UI elements
     private final View vignetteView;
     private final LinearLayout mainLayout;
     private final FrameLayout topBar;
+    private final TextView homeBtn;
+    private final LinearLayout segWrap;
     private final FrameLayout ringStage;
     private final FrameLayout clockBox;
     private RingView ringView;
     private final TextView intentionText;
     private final TextView timeText;
     private final TextView breathLabel;
+    private final TextView metaLabel;
     private final TextView tabTimer;
     private final TextView tabStopwatch;
     private final TextView focusBtn;
     private final ScrollView controlsScroll;
+    private final LinearLayout controlsWrap;
+    private final GradientDrawable dockBg;
     private final HorizontalScrollView durScroll;
     private final LinearLayout presetDurRow;
+    private final TextView resetBtn;
     private final TextView startPauseBtn;
     private final TextView auxBtn;
     private final TextView breathBtn;
     private final TextView chimeBtn;
     private final TextView dimBtn;
+    private final TextView styleBtn;
     private final LinearLayout lapCard;
+    private final TextView lapTitle;
     private final TextView lapCountText;
     private final LinearLayout lapList;
+    private final View dockDivider;
+    private final TextView ambienceHdr;
     private final LinearLayout backdropRow;
     private final TextView quietHint;
+
+    private int lastVigColor = -1;
 
     private final Runnable ticker = new Runnable() {
         @Override
@@ -130,11 +180,11 @@ public class TimerOverlayView extends FrameLayout {
                     swElapsedMs += dt;
                 } else {
                     timerRemainingMs -= dt;
-                    if (!halfwayChimeDone && timerDurationMs >= 120_000L
+                    if (halfwayBellEnabled && !halfwayChimeDone && timerDurationMs >= 120_000L
                             && timerRemainingMs <= timerDurationMs / 2L && timerRemainingMs > 1000L) {
                         halfwayChimeDone = true;
                         ringView.triggerEcho(0.48f);
-                        if (chimeEnabled) playCalmChime(440.0, 0.34f, 1.3f);
+                        if (chimeEnabled) playCalmChime(chimeBaseFreq * 1.12, 0.34f * chimeVolume, 1.3f);
                     }
                     if (timerRemainingMs <= 0L) {
                         timerRemainingMs = 0L;
@@ -142,7 +192,7 @@ public class TimerOverlayView extends FrameLayout {
                         Haptics.chime();
                         ringView.triggerEcho(0.95f);
                         ringView.triggerEcho(0.62f);
-                        if (chimeEnabled) playCalmChime(528.0, 0.85f, 2.6f);
+                        if (chimeEnabled) playCalmChime(chimeBaseFreq * 1.33, 0.85f * chimeVolume, 2.6f);
                         cb.onTimerPulse();
                         updateStartBtn();
                     }
@@ -168,12 +218,11 @@ public class TimerOverlayView extends FrameLayout {
 
         int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
         int screenH = ctx.getResources().getDisplayMetrics().heightPixels;
-        // Ring canvas gets generous padding around baseR so glow + echo ripples never clip
-        ringSizePx = Math.min(dp(304), Math.min(Math.round(screenW * 0.84f), Math.round(screenH * 0.42f)));
+        ringSizePx = Math.min(dp(312), Math.min(Math.round(screenW * 0.85f), Math.round(screenH * 0.43f)));
 
         Typeface serif = Typeface.create(Typeface.SERIF, Typeface.NORMAL);
 
-        // ── Layer 0: Full-bleed edge-to-edge radial vignette ──────────────────────
+        // Full-bleed edge-to-edge radial vignette
         vignetteView = new View(ctx) {
             final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             int lastW = 0, lastH = 0;
@@ -182,20 +231,24 @@ public class TimerOverlayView extends FrameLayout {
             protected void onDraw(Canvas c) {
                 int w = getWidth(), h = getHeight();
                 if (w <= 0 || h <= 0) return;
-                if (w != lastW || h != lastH) {
+                if (w != lastW || h != lastH || lastVigColor != surfaceRgb) {
                     lastW = w;
                     lastH = h;
-                    float r = Math.max(w, h) * 0.72f;
+                    lastVigColor = surfaceRgb;
+                    int r = (surfaceRgb >> 16) & 0xFF;
+                    int g = (surfaceRgb >> 8) & 0xFF;
+                    int b = surfaceRgb & 0xFF;
+                    float rad = Math.max(w, h) * 0.72f;
                     p.setShader(new RadialGradient(
-                            w * 0.5f, h * 0.46f, r,
-                            new int[]{0x1A04050B, 0x4E04050B, 0xAD04050B},
-                            new float[]{0.0f, 0.54f, 1.0f},
+                            w * 0.5f, h * 0.45f, rad,
+                            new int[]{Color.argb(24, r, g, b), Color.argb(92, r, g, b), Color.argb(192, r, g, b)},
+                            new float[]{0.0f, 0.55f, 1.0f},
                             Shader.TileMode.CLAMP));
                 }
                 c.drawRect(0, 0, w, h, p);
             }
         };
-        vignetteView.setAlpha(dimEnabled ? 1f : 0.24f);
+        vignetteView.setAlpha(vignetteMaxAlpha);
         vignetteView.setOnClickListener(v -> {
             if (focusHidden) {
                 Haptics.soft(v);
@@ -204,21 +257,21 @@ public class TimerOverlayView extends FrameLayout {
         });
         addView(vignetteView, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
-        // ── Layer 1: Main vertical layout (safe insets applied here, not on root) ─
+        // Main vertical container (safe insets applied here so vignette stays full-bleed)
         mainLayout = new LinearLayout(ctx);
         mainLayout.setOrientation(LinearLayout.VERTICAL);
         mainLayout.setGravity(Gravity.CENTER_HORIZONTAL);
         mainLayout.setClipChildren(false);
         mainLayout.setClipToPadding(false);
-        mainLayout.setPadding(dp(18), safeTopPx, dp(18), safeBotPx);
+        mainLayout.setPadding(dp(16), safeTopPx, dp(16), safeBotPx);
         addView(mainLayout, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
 
-        // ── Top Bar: FrameLayout guarantees pixel-exact centered segmented pill ───
+        // Top Bar: pixel-exact centered segmented control
         topBar = new FrameLayout(ctx);
         topBar.setClipChildren(false);
         topBar.setClipToPadding(false);
 
-        TextView homeBtn = makeCircleBtn("‹", v -> {
+        homeBtn = makeCircleBtn("‹", v -> {
             Haptics.soft(v);
             stop();
             cb.onExitToHome();
@@ -227,31 +280,25 @@ public class TimerOverlayView extends FrameLayout {
         homeLp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
         topBar.addView(homeBtn, homeLp);
 
-        LinearLayout seg = new LinearLayout(ctx);
-        seg.setOrientation(LinearLayout.HORIZONTAL);
-        seg.setGravity(Gravity.CENTER);
-        seg.setPadding(dp(3), dp(3), dp(3), dp(3));
+        segWrap = new LinearLayout(ctx);
+        segWrap.setOrientation(LinearLayout.HORIZONTAL);
+        segWrap.setGravity(Gravity.CENTER);
+        segWrap.setPadding(dp(3), dp(3), dp(3), dp(3));
         GradientDrawable segBg = new GradientDrawable();
         segBg.setColor(0x520E1015);
         segBg.setCornerRadius(dp(20));
-        segBg.setStroke(dp(1), 0x22EFECE4);
-        seg.setBackground(segBg);
+        segBg.setStroke(dp(1), strokeColor);
+        segWrap.setBackground(segBg);
 
-        tabTimer = makeSegTab("Timer", true, v -> {
-            Haptics.tick(v);
-            switchMode(false);
-        });
-        tabStopwatch = makeSegTab("Stopwatch", false, v -> {
-            Haptics.tick(v);
-            switchMode(true);
-        });
-        seg.addView(tabTimer);
-        seg.addView(tabStopwatch);
+        tabTimer = makeSegTab("Timer", true, v -> { Haptics.tick(v); switchMode(false); });
+        tabStopwatch = makeSegTab("Stopwatch", false, v -> { Haptics.tick(v); switchMode(true); });
+        segWrap.addView(tabTimer);
+        segWrap.addView(tabStopwatch);
 
         FrameLayout.LayoutParams segLp = new FrameLayout.LayoutParams(
                 LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         segLp.gravity = Gravity.CENTER;
-        topBar.addView(seg, segLp);
+        topBar.addView(segWrap, segLp);
 
         focusBtn = makeGlassPill("Quiet", 0x1AEFECE4, 0xFFE5E2D9, v -> {
             Haptics.soft(v);
@@ -268,7 +315,7 @@ public class TimerOverlayView extends FrameLayout {
         topBarLp.bottomMargin = dp(4);
         mainLayout.addView(topBar, topBarLp);
 
-        // ── Center Dial Stage ─────────────────────────────────────────────────────
+        // Center Dial Stage
         ringStage = new FrameLayout(ctx);
         ringStage.setClipChildren(false);
         ringStage.setClipToPadding(false);
@@ -289,19 +336,20 @@ public class TimerOverlayView extends FrameLayout {
         LinearLayout centerTexts = new LinearLayout(ctx);
         centerTexts.setOrientation(LinearLayout.VERTICAL);
         centerTexts.setGravity(Gravity.CENTER);
-        centerTexts.setPadding(dp(28), dp(28), dp(28), dp(28));
+        centerTexts.setPadding(dp(26), dp(26), dp(26), dp(26));
 
         intentionText = new TextView(ctx);
         intentionText.setText(INTENTIONS[intentionIdx]);
         intentionText.setTextColor(0x94C9C5BC);
         intentionText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
-        intentionText.setLetterSpacing(0.18f);
+        intentionText.setLetterSpacing(0.20f);
         intentionText.setTypeface(serif);
         intentionText.setGravity(Gravity.CENTER);
         intentionText.setTextAlignment(TEXT_ALIGNMENT_CENTER);
         intentionText.setIncludeFontPadding(false);
-        intentionText.setPadding(dp(12), dp(6), dp(12), dp(6));
+        intentionText.setPadding(dp(12), dp(5), dp(12), dp(5));
         intentionText.setOnClickListener(v -> {
+            if (!customIntention.isEmpty()) return;
             Haptics.tick(v);
             intentionIdx = (intentionIdx + 1) % INTENTIONS.length;
             intentionText.animate().alpha(0.25f).setDuration(90)
@@ -325,8 +373,8 @@ public class TimerOverlayView extends FrameLayout {
         timeText.setTextAlignment(TEXT_ALIGNMENT_CENTER);
         timeText.setIncludeFontPadding(false);
         timeText.setMaxLines(1);
-        timeText.setLetterSpacing(0.02f);
-        timeText.setShadowLayer(dp(14), 0, 0, 0x30EFECE4);
+        timeText.setLetterSpacing(0.025f);
+        timeText.setShadowLayer(dp(16), 0, 0, 0x32EFECE4);
         LinearLayout.LayoutParams ttLp = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         ttLp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -334,17 +382,32 @@ public class TimerOverlayView extends FrameLayout {
 
         breathLabel = new TextView(ctx);
         breathLabel.setText("ready");
-        breathLabel.setTextColor(0xB8B5B0A6);
-        breathLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        breathLabel.setLetterSpacing(0.14f);
+        breathLabel.setTextColor(0xC0B5B0A6);
+        breathLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
+        breathLabel.setLetterSpacing(0.16f);
         breathLabel.setGravity(Gravity.CENTER);
         breathLabel.setTextAlignment(TEXT_ALIGNMENT_CENTER);
         breathLabel.setIncludeFontPadding(false);
         LinearLayout.LayoutParams blLp = new LinearLayout.LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
         blLp.gravity = Gravity.CENTER_HORIZONTAL;
-        blLp.topMargin = dp(6);
+        blLp.topMargin = dp(7);
         centerTexts.addView(breathLabel, blLp);
+
+        metaLabel = new TextView(ctx);
+        metaLabel.setText("");
+        metaLabel.setTextColor(0x7CB8B5AC);
+        metaLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.8f);
+        metaLabel.setLetterSpacing(0.10f);
+        metaLabel.setFontFeatureSettings("tnum");
+        metaLabel.setGravity(Gravity.CENTER);
+        metaLabel.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+        metaLabel.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams mlLp = new LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        mlLp.gravity = Gravity.CENTER_HORIZONTAL;
+        mlLp.topMargin = dp(4);
+        centerTexts.addView(metaLabel, mlLp);
 
         LayoutParams ctLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT);
         ctLp.gravity = Gravity.CENTER;
@@ -358,8 +421,8 @@ public class TimerOverlayView extends FrameLayout {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
         mainLayout.addView(ringStage, rsLp);
 
-        // ── Bottom Controls Dock (centered, capped max height & max width) ────────
-        final int maxControlsH = Math.round(screenH * 0.47f);
+        // Glassmorphic Bottom Controls Dock
+        final int maxControlsH = Math.round(screenH * 0.48f);
         controlsScroll = new ScrollView(ctx) {
             @Override
             protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
@@ -372,14 +435,15 @@ public class TimerOverlayView extends FrameLayout {
         controlsScroll.setVerticalScrollBarEnabled(false);
         controlsScroll.setOverScrollMode(OVER_SCROLL_IF_CONTENT_SCROLLS);
 
-        // Outer frame centers the max-width column on tablets / wide phones
         FrameLayout controlsCenterFrame = new FrameLayout(ctx);
-        int maxDockW = Math.min(dp(420), screenW - dp(36));
+        int maxDockW = Math.min(dp(424), screenW - dp(32));
 
-        LinearLayout controlsWrap = new LinearLayout(ctx);
+        controlsWrap = new LinearLayout(ctx);
         controlsWrap.setOrientation(LinearLayout.VERTICAL);
         controlsWrap.setGravity(Gravity.CENTER_HORIZONTAL);
-        controlsWrap.setPadding(0, dp(4), 0, dp(4));
+        controlsWrap.setPadding(dp(12), dp(14), dp(12), dp(12));
+        dockBg = new GradientDrawable();
+        controlsWrap.setBackground(dockBg);
 
         FrameLayout.LayoutParams cwLp = new FrameLayout.LayoutParams(maxDockW, LayoutParams.WRAP_CONTENT);
         cwLp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -390,14 +454,13 @@ public class TimerOverlayView extends FrameLayout {
         mainLayout.addView(controlsScroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        // 1. Duration pills (hidden completely in Stopwatch mode)
+        // 1. Duration strip (hidden in Stopwatch mode)
         durScroll = new HorizontalScrollView(ctx);
         durScroll.setHorizontalScrollBarEnabled(false);
         durScroll.setFillViewport(true);
         presetDurRow = new LinearLayout(ctx);
         presetDurRow.setOrientation(LinearLayout.HORIZONTAL);
         presetDurRow.setGravity(Gravity.CENTER);
-        rebuildDurationRow();
         durScroll.addView(presetDurRow, new HorizontalScrollView.LayoutParams(
                 HorizontalScrollView.LayoutParams.WRAP_CONTENT, HorizontalScrollView.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams dsLp = new LinearLayout.LayoutParams(
@@ -413,7 +476,7 @@ public class TimerOverlayView extends FrameLayout {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         bLp.bottomMargin = dp(12);
 
-        TextView resetBtn = makeActionBtn("Reset", 0x1AEFECE4, 0xFFE2DFD6, true, v -> {
+        resetBtn = makeActionBtn("Reset", 0x1AEFECE4, 0xFFE2DFD6, true, v -> {
             Haptics.soft(v);
             running = false;
             halfwayChimeDone = false;
@@ -438,9 +501,10 @@ public class TimerOverlayView extends FrameLayout {
             lastTickMs = System.currentTimeMillis();
             ringView.triggerEcho(running ? 0.85f : 0.45f);
             if (running && chimeEnabled && !isStopwatch) {
-                playCalmChime(396.0, 0.24f, 1.1f);
+                playCalmChime(chimeBaseFreq, 0.24f * chimeVolume, 1.1f);
             }
             updateStartBtn();
+            if (running && autoQuiet && !focusHidden) setFocusHidden(true);
             cb.onTimerPulse();
         });
         auxBtn = makeActionBtn("+1 min", 0x1AEFECE4, 0xFFE5E2D9, true, v -> {
@@ -454,8 +518,10 @@ public class TimerOverlayView extends FrameLayout {
                 timerDurationMs += 60_000L;
                 timerRemainingMs += 60_000L;
                 selectedMinutes = -1;
-                for (int pm : PRESET_MINUTES) {
-                    if (timerDurationMs == pm * 60_000L) selectedMinutes = pm;
+                for (int pm : PRESET_MINUTES) if (timerDurationMs == pm * 60_000L) selectedMinutes = pm;
+                if (boundConfig != null) {
+                    boundConfig.timerLastMinutes = Math.max(1, Math.min(240, Math.round(timerDurationMs / 60_000f)));
+                    notifyStyleChanged();
                 }
                 rebuildDurationRow();
                 ringView.triggerEcho(0.34f);
@@ -463,13 +529,13 @@ public class TimerOverlayView extends FrameLayout {
             }
         });
         btns.addView(resetBtn, new LinearLayout.LayoutParams(0, dp(48), 1f));
-        btns.addView(new View(ctx), new LinearLayout.LayoutParams(dp(10), 1));
-        btns.addView(startPauseBtn, new LinearLayout.LayoutParams(0, dp(48), 1.38f));
-        btns.addView(new View(ctx), new LinearLayout.LayoutParams(dp(10), 1));
+        btns.addView(new View(ctx), new LinearLayout.LayoutParams(dp(9), 1));
+        btns.addView(startPauseBtn, new LinearLayout.LayoutParams(0, dp(48), 1.42f));
+        btns.addView(new View(ctx), new LinearLayout.LayoutParams(dp(9), 1));
         btns.addView(auxBtn, new LinearLayout.LayoutParams(0, dp(48), 1f));
         controlsWrap.addView(btns, bLp);
 
-        // 3. Focus Utility Row: Breath | Chime | Dim
+        // 3. Utility Row: Breath | Chime | Dim | Style
         HorizontalScrollView optScroll = new HorizontalScrollView(ctx);
         optScroll.setHorizontalScrollBarEnabled(false);
         optScroll.setFillViewport(true);
@@ -479,30 +545,37 @@ public class TimerOverlayView extends FrameLayout {
 
         breathBtn = makeGlassPill("Breath: Off", 0x18EFECE4, 0xFFCBC8BF, v -> {
             Haptics.tick(v);
-            breathMode = (breathMode + 1) % 4;
+            breathMode = (breathMode + 1) % 5;
+            if (boundConfig != null) { boundConfig.timerBreathMode = breathMode; notifyStyleChanged(); }
             updateBreathBtn();
             ringView.triggerEcho(0.5f);
         });
         chimeBtn = makeGlassPill("Chime: On", 0x2CEFECE4, 0xFFEFECE4, v -> {
             Haptics.tick(v);
             chimeEnabled = !chimeEnabled;
+            if (boundConfig != null) { boundConfig.timerChimeEnabled = chimeEnabled; notifyStyleChanged(); }
             updateTogglePills();
-            if (chimeEnabled) playCalmChime(528.0, 0.24f, 0.9f);
+            if (chimeEnabled) playCalmChime(chimeBaseFreq * 1.33, 0.24f * chimeVolume, 0.9f);
         });
         dimBtn = makeGlassPill("Dim: On", 0x2CEFECE4, 0xFFEFECE4, v -> {
             Haptics.tick(v);
             dimEnabled = !dimEnabled;
             updateTogglePills();
-            vignetteView.animate().alpha(dimEnabled ? 1f : 0.24f).setDuration(360).start();
+            vignetteView.animate().alpha(dimEnabled ? vignetteMaxAlpha : vignetteMaxAlpha * 0.24f).setDuration(360).start();
+        });
+        styleBtn = makeGlassPill("Style", 0x18EFECE4, 0xFFDAD7CE, v -> {
+            Haptics.soft(v);
+            showQuickCustomizeDialog();
         });
 
         LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(34));
-        olp.leftMargin = dp(4);
-        olp.rightMargin = dp(4);
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(33));
+        olp.leftMargin = dp(3);
+        olp.rightMargin = dp(3);
         optRow.addView(breathBtn, olp);
         optRow.addView(chimeBtn, new LinearLayout.LayoutParams(olp));
         optRow.addView(dimBtn, new LinearLayout.LayoutParams(olp));
+        optRow.addView(styleBtn, new LinearLayout.LayoutParams(olp));
         optScroll.addView(optRow, new HorizontalScrollView.LayoutParams(
                 HorizontalScrollView.LayoutParams.WRAP_CONTENT, HorizontalScrollView.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams optWrapLp = new LinearLayout.LayoutParams(
@@ -510,13 +583,13 @@ public class TimerOverlayView extends FrameLayout {
         optWrapLp.bottomMargin = dp(10);
         controlsWrap.addView(optScroll, optWrapLp);
 
-        // 4. Stopwatch Laps Card (cleanly GONE in Timer mode — zero wasted space)
+        // 4. Stopwatch Laps Card
         lapCard = new LinearLayout(ctx);
         lapCard.setOrientation(LinearLayout.VERTICAL);
-        lapCard.setPadding(dp(14), dp(8), dp(14), dp(8));
+        lapCard.setPadding(dp(12), dp(8), dp(12), dp(8));
         GradientDrawable lcBg = new GradientDrawable();
-        lcBg.setColor(0x2E0E1015);
-        lcBg.setCornerRadius(dp(16));
+        lcBg.setColor(0x280E1015);
+        lcBg.setCornerRadius(dp(14));
         lcBg.setStroke(dp(1), 0x18EFECE4);
         lapCard.setBackground(lcBg);
         lapCard.setVisibility(GONE);
@@ -526,7 +599,7 @@ public class TimerOverlayView extends FrameLayout {
         lapHead.setGravity(Gravity.CENTER_VERTICAL);
         lapHead.setPadding(dp(2), 0, dp(2), dp(5));
 
-        TextView lapTitle = new TextView(ctx);
+        lapTitle = new TextView(ctx);
         lapTitle.setText("LAPS");
         lapTitle.setTextColor(0x88ACA9A0);
         lapTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
@@ -547,7 +620,7 @@ public class TimerOverlayView extends FrameLayout {
         lapList.setOrientation(LinearLayout.VERTICAL);
         lapScroll.addView(lapList);
         lapCard.addView(lapScroll, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(76)));
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(72)));
 
         LinearLayout.LayoutParams lcLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -555,26 +628,26 @@ public class TimerOverlayView extends FrameLayout {
         controlsWrap.addView(lapCard, lcLp);
         rebuildLaps();
 
-        // 5. Hairline divider + centered Ambience row
-        View div = new View(ctx);
-        div.setBackgroundColor(0x18EFECE4);
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(56), dp(1));
-        dlp.topMargin = dp(2);
-        dlp.bottomMargin = dp(8);
-        controlsWrap.addView(div, dlp);
+        // 5. Hairline divider + Ambience row
+        dockDivider = new View(ctx);
+        dockDivider.setBackgroundColor(0x18EFECE4);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(56), 1);
+        dlp.topMargin = dp(1);
+        dlp.bottomMargin = dp(7);
+        controlsWrap.addView(dockDivider, dlp);
 
-        TextView bgHdr = new TextView(ctx);
-        bgHdr.setText("AMBIENCE");
-        bgHdr.setTextColor(0x88ACA9A0);
-        bgHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
-        bgHdr.setLetterSpacing(0.18f);
-        bgHdr.setGravity(Gravity.CENTER);
-        bgHdr.setTextAlignment(TEXT_ALIGNMENT_CENTER);
-        bgHdr.setIncludeFontPadding(false);
+        ambienceHdr = new TextView(ctx);
+        ambienceHdr.setText("AMBIENCE");
+        ambienceHdr.setTextColor(0x88ACA9A0);
+        ambienceHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.2f);
+        ambienceHdr.setLetterSpacing(0.20f);
+        ambienceHdr.setGravity(Gravity.CENTER);
+        ambienceHdr.setTextAlignment(TEXT_ALIGNMENT_CENTER);
+        ambienceHdr.setIncludeFontPadding(false);
         LinearLayout.LayoutParams bhLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         bhLp.bottomMargin = dp(7);
-        controlsWrap.addView(bgHdr, bhLp);
+        controlsWrap.addView(ambienceHdr, bhLp);
 
         HorizontalScrollView bdScroll = new HorizontalScrollView(ctx);
         bdScroll.setHorizontalScrollBarEnabled(false);
@@ -584,11 +657,10 @@ public class TimerOverlayView extends FrameLayout {
         backdropRow.setGravity(Gravity.CENTER);
         bdScroll.addView(backdropRow, new HorizontalScrollView.LayoutParams(
                 HorizontalScrollView.LayoutParams.WRAP_CONTENT, HorizontalScrollView.LayoutParams.WRAP_CONTENT));
-        rebuildBackdropRow();
         controlsWrap.addView(bdScroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        // ── Layer 2: Floating Quiet-mode hint (never shifts ring) ─────────────────
+        // Floating Quiet-mode hint
         quietHint = new TextView(ctx);
         quietHint.setText("tap anywhere to return");
         quietHint.setTextColor(0x7AEFECE4);
@@ -605,25 +677,328 @@ public class TimerOverlayView extends FrameLayout {
         qhLp.bottomMargin = safeBotPx + dp(18);
         addView(quietHint, qhLp);
 
+        refreshDockStyle();
+        rebuildDurationRow();
+        rebuildBackdropRow();
         updateBreathBtn();
         updateTogglePills();
         updateDisplay(System.currentTimeMillis());
     }
 
-    /**
-     * Applies window safe-area insets ONLY to foreground controls so the radial
-     * vignette fills 100% edge-to-edge behind status bars and gesture bars.
-     */
     public void setSafeInsets(int topPx, int botPx) {
         this.safeTopPx = Math.max(dp(14), topPx);
         this.safeBotPx = Math.max(dp(14), botPx);
-        mainLayout.setPadding(dp(18), safeTopPx, dp(18), safeBotPx);
+        mainLayout.setPadding(dp(16), safeTopPx, dp(16), safeBotPx);
         LayoutParams qhLp = (LayoutParams) quietHint.getLayoutParams();
         qhLp.bottomMargin = safeBotPx + dp(18);
         quietHint.setLayoutParams(qhLp);
-        if (focusHidden) {
-            post(this::glideRingToScreenCenter);
+        if (focusHidden) post(this::glideRingToScreenCenter);
+    }
+
+    public void setOnStyleChanged(Runnable r) {
+        this.onStyleChanged = r;
+    }
+
+    private void notifyStyleChanged() {
+        if (onStyleChanged != null) onStyleChanged.run();
+    }
+
+    public void applyStyle(FluidConfig cfg) {
+        if (cfg == null) return;
+        this.boundConfig = cfg;
+        this.surfaceRgb = cfg.getUiSurfaceRgb();
+        this.accentColor = cfg.uiAccentColor;
+        this.accentFgColor = cfg.getAccentFgColor();
+        this.inkColor = cfg.getUiInkColor();
+        this.mutedColor = cfg.getUiMutedColor();
+        this.strokeColor = cfg.getUiStrokeColor();
+        this.lightTheme = cfg.isLightUiTheme();
+        this.cornerScale = cfg.getCornerScale();
+        this.dialStyle = cfg.timerDialStyle;
+        this.ringWidthScale = Math.max(0.5f, Math.min(2.0f, cfg.timerRingWidth));
+        this.ringSizeScale = Math.max(0.78f, Math.min(1.08f, cfg.timerRingScale));
+        this.textScale = Math.max(0.80f, Math.min(1.25f, cfg.timerTextScale));
+        this.vignetteMaxAlpha = Math.max(0f, Math.min(1f, cfg.timerVignetteAlpha));
+        this.showIntention = cfg.timerShowIntention;
+        this.customIntention = cfg.timerCustomIntention != null ? cfg.timerCustomIntention.trim() : "";
+        this.showMeta = cfg.timerShowMeta;
+        this.glassDock = cfg.timerGlassDock;
+        this.arcGradient = cfg.timerArcGradient;
+        this.showBead = cfg.timerShowBead;
+        this.showEchoes = cfg.timerShowEchoes;
+        this.autoQuiet = cfg.timerAutoQuiet;
+        this.halfwayBellEnabled = cfg.timerHalfwayBell;
+        this.chimeEnabled = cfg.timerChimeEnabled;
+        this.chimeBaseFreq = cfg.getChimeBaseFreq();
+        this.chimeVolume = Math.max(0.1f, Math.min(1f, cfg.timerChimeVolume));
+        this.breathMode = Math.max(0, Math.min(4, cfg.timerBreathMode));
+        this.breathInSec = Math.max(2, Math.min(12, cfg.timerBreathInSec));
+        this.breathHold1Sec = Math.max(0, Math.min(12, cfg.timerBreathHold1Sec));
+        this.breathOutSec = Math.max(2, Math.min(16, cfg.timerBreathOutSec));
+        this.breathHold2Sec = Math.max(0, Math.min(12, cfg.timerBreathHold2Sec));
+
+        if (!running && !isStopwatch) {
+            int mins = Math.max(1, Math.min(240, cfg.timerLastMinutes));
+            if (timerDurationMs != mins * 60_000L && timerRemainingMs == timerDurationMs) {
+                timerDurationMs = mins * 60_000L;
+                timerRemainingMs = timerDurationMs;
+                selectedMinutes = -1;
+                for (int pm : PRESET_MINUTES) if (pm == mins) selectedMinutes = pm;
+            }
         }
+        if (cfg.timerLastBackdrop != null && !cfg.timerLastBackdrop.isEmpty()) {
+            activeBackdrop = cfg.timerLastBackdrop;
+        }
+
+        Typeface tf = cfg.getDisplayTypeface();
+        timeText.setTypeface(tf);
+        intentionText.setTypeface(tf);
+        quietHint.setTypeface(tf);
+
+        intentionText.setVisibility(showIntention ? VISIBLE : GONE);
+        intentionText.setText(!customIntention.isEmpty() ? customIntention : INTENTIONS[intentionIdx]);
+
+        vignetteView.setAlpha(dimEnabled ? vignetteMaxAlpha : vignetteMaxAlpha * 0.24f);
+        vignetteView.invalidate();
+
+        ringView.accentColor = accentColor;
+        ringView.dialStyle = dialStyle;
+        ringView.widthScale = ringWidthScale;
+        ringView.sizeScale = ringSizeScale;
+        ringView.showBead = showBead;
+        ringView.echoesEnabled = showEchoes;
+        ringView.arcGradient = arcGradient;
+        ringView.invalidate();
+
+        refreshDockStyle();
+        updateTabStyles();
+        updateStartBtn();
+        updateBreathBtn();
+        updateTogglePills();
+        rebuildDurationRow();
+        rebuildBackdropRow();
+        updateDisplay(System.currentTimeMillis());
+    }
+
+    private void refreshDockStyle() {
+        int r = (surfaceRgb >> 16) & 0xFF;
+        int g = (surfaceRgb >> 8) & 0xFF;
+        int b = surfaceRgb & 0xFF;
+        float rad = dp(24) * cornerScale;
+        dockBg.setCornerRadius(rad);
+        if (glassDock) {
+            dockBg.setColor(Color.argb(122, r, g, b));
+            dockBg.setStroke(dp(1), Color.argb(30, 239, 236, 228));
+            controlsWrap.setPadding(dp(12), dp(14), dp(12), dp(12));
+        } else {
+            dockBg.setColor(Color.TRANSPARENT);
+            dockBg.setStroke(0, Color.TRANSPARENT);
+            controlsWrap.setPadding(dp(2), dp(4), dp(2), dp(4));
+        }
+        GradientDrawable segBg = (GradientDrawable) segWrap.getBackground();
+        segBg.setColor(Color.argb(118, r, g, b));
+        segBg.setCornerRadius(dp(20) * cornerScale);
+        segBg.setStroke(dp(1), strokeColor);
+
+        GradientDrawable hb = (GradientDrawable) homeBtn.getBackground();
+        hb.setColor(Color.argb(118, r, g, b));
+        hb.setStroke(dp(1), strokeColor);
+
+        GradientDrawable rb = (GradientDrawable) resetBtn.getBackground();
+        rb.setColor(Color.argb(104, r, g, b));
+        rb.setStroke(dp(1), strokeColor);
+        rb.setCornerRadius(dp(24) * cornerScale);
+
+        GradientDrawable ab = (GradientDrawable) auxBtn.getBackground();
+        ab.setColor(Color.argb(104, r, g, b));
+        ab.setStroke(dp(1), strokeColor);
+        ab.setCornerRadius(dp(24) * cornerScale);
+
+        GradientDrawable lb = (GradientDrawable) lapCard.getBackground();
+        lb.setColor(Color.argb(92, r, g, b));
+        lb.setCornerRadius(dp(14) * cornerScale);
+        lb.setStroke(dp(1), strokeColor);
+
+        dockDivider.setBackgroundColor(0x18EFECE4);
+        ambienceHdr.setTextColor(0x90B5B1A8);
+        lapTitle.setTextColor(0x90B5B1A8);
+        lapCountText.setTextColor(0x90B5B1A8);
+    }
+
+    private void showQuickCustomizeDialog() {
+        if (boundConfig == null) return;
+        final FluidConfig c = boundConfig;
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(14), dp(18), dp(8));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xF50E0F13);
+        bg.setCornerRadius(dp(20));
+        bg.setStroke(dp(1), 0x26EFECE4);
+        box.setBackground(bg);
+
+        TextView title = new TextView(ctx);
+        title.setText("Timer Studio");
+        title.setTextColor(0xFFEFECE4);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        title.getPaint().setFakeBoldText(true);
+        box.addView(title);
+
+        ScrollView sv = new ScrollView(ctx);
+        sv.setVerticalScrollBarEnabled(false);
+        LinearLayout body = new LinearLayout(ctx);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, dp(8), 0, dp(6));
+        sv.addView(body);
+        box.addView(sv, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Math.min(dp(420), Math.round(getHeight() * 0.60f))));
+
+        addDialogChipRow(body, "Dial Style", DIAL_LABELS, c.timerDialStyle, idx -> {
+            c.timerDialStyle = idx; applyStyle(c); notifyStyleChanged();
+        });
+        addDialogChipRow(body, "Sub-Readout", META_LABELS, c.timerShowMeta, idx -> {
+            c.timerShowMeta = idx; applyStyle(c); notifyStyleChanged();
+        });
+        addDialogChipRow(body, "Chime Tone", new String[]{"396Hz", "528Hz", "288Hz", "639Hz"}, c.timerChimeTone, idx -> {
+            c.timerChimeTone = idx; applyStyle(c); notifyStyleChanged();
+            playCalmChime(c.getChimeBaseFreq(), 0.28f * c.timerChimeVolume, 1.0f);
+        });
+        addDialogSlider(body, "Dial Size", c.timerRingScale, 0.78f, 1.08f, "%.0f%%", 100f, v -> {
+            c.timerRingScale = v; applyStyle(c); notifyStyleChanged();
+        });
+        addDialogSlider(body, "Time Text Size", c.timerTextScale, 0.80f, 1.25f, "%.0f%%", 100f, v -> {
+            c.timerTextScale = v; applyStyle(c); notifyStyleChanged();
+        });
+        addDialogSlider(body, "Arc Thickness", c.timerRingWidth, 0.5f, 2.0f, "%.2fx", 1f, v -> {
+            c.timerRingWidth = v; applyStyle(c); notifyStyleChanged();
+        });
+        addDialogSlider(body, "Vignette Darkness", c.timerVignetteAlpha, 0f, 1f, "%.0f%%", 100f, v -> {
+            c.timerVignetteAlpha = v; applyStyle(c); notifyStyleChanged();
+        });
+        addDialogSlider(body, "Chime Volume", c.timerChimeVolume, 0.1f, 1f, "%.0f%%", 100f, v -> {
+            c.timerChimeVolume = v; applyStyle(c); notifyStyleChanged();
+        });
+        addDialogToggle(body, "Glass Control Dock", c.timerGlassDock, v -> {
+            c.timerGlassDock = v; applyStyle(c); notifyStyleChanged();
+        });
+        addDialogToggle(body, "Arc Gradient Shimmer", c.timerArcGradient, v -> {
+            c.timerArcGradient = v; applyStyle(c); notifyStyleChanged();
+        });
+        addDialogToggle(body, "Show Intention Label", c.timerShowIntention, v -> {
+            c.timerShowIntention = v; applyStyle(c); notifyStyleChanged();
+        });
+        addDialogToggle(body, "Show Progress Bead", c.timerShowBead, v -> {
+            c.timerShowBead = v; applyStyle(c); notifyStyleChanged();
+        });
+        addDialogToggle(body, "Show Echo Ripples", c.timerShowEchoes, v -> {
+            c.timerShowEchoes = v; applyStyle(c); notifyStyleChanged();
+        });
+        addDialogToggle(body, "Auto Quiet on Start", c.timerAutoQuiet, v -> {
+            c.timerAutoQuiet = v; applyStyle(c); notifyStyleChanged();
+        });
+        addDialogToggle(body, "Halfway Bell (≥ 2m)", c.timerHalfwayBell, v -> {
+            c.timerHalfwayBell = v; applyStyle(c); notifyStyleChanged();
+        });
+
+        AlertDialog d = new AlertDialog.Builder(ctx, android.R.style.Theme_Material_Dialog_Alert)
+                .setView(box)
+                .setPositiveButton("Done", null)
+                .create();
+        if (d.getWindow() != null) d.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        d.show();
+    }
+
+    private void addDialogChipRow(LinearLayout parent, String label, String[] opts, int sel, java.util.function.IntConsumer cbIdx) {
+        TextView lbl = new TextView(ctx);
+        lbl.setText(label);
+        lbl.setTextColor(0xFF9C9A93);
+        lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        lbl.setPadding(0, dp(6), 0, dp(4));
+        parent.addView(lbl);
+
+        HorizontalScrollView hsv = new HorizontalScrollView(ctx);
+        hsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        TextView[] pills = new TextView[opts.length];
+        for (int i = 0; i < opts.length; i++) {
+            final int idx = i;
+            TextView p = makeGlassPill(opts[i], idx == sel ? accentColor : 0x18EFECE4,
+                    idx == sel ? accentFgColor : 0xFFD4D1C8, null);
+            p.setOnClickListener(v -> {
+                Haptics.tick(v);
+                cbIdx.accept(idx);
+                for (int k = 0; k < pills.length; k++) {
+                    setPillColor(pills[k], k == idx ? accentColor : 0x18EFECE4,
+                            k == idx ? accentFgColor : 0xFFD4D1C8);
+                }
+            });
+            pills[i] = p;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(32));
+            if (i > 0) lp.leftMargin = dp(5);
+            row.addView(p, lp);
+        }
+        hsv.addView(row);
+        parent.addView(hsv);
+    }
+
+    private void addDialogSlider(LinearLayout parent, String label, float val, float mn, float mx,
+                                 String fmt, float scale, java.util.function.Consumer<Float> onCh) {
+        LinearLayout hdr = new LinearLayout(ctx);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setPadding(0, dp(8), 0, dp(2));
+        TextView l = new TextView(ctx);
+        l.setText(label);
+        l.setTextColor(0xFFEAE7DF);
+        l.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        TextView vt = new TextView(ctx);
+        vt.setText(String.format(Locale.US, fmt, val * scale));
+        vt.setTextColor(0xFF9C9A93);
+        vt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        hdr.addView(l, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        hdr.addView(vt);
+        parent.addView(hdr);
+
+        SeekBar sb = new SeekBar(ctx);
+        sb.setMax(1000);
+        sb.setProgress(Math.round((val - mn) / Math.max(0.0001f, mx - mn) * 1000f));
+        sb.setProgressTintList(ColorStateList.valueOf(accentColor));
+        sb.setThumbTintList(ColorStateList.valueOf(accentColor));
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean fromUser) {
+                if (!fromUser) return;
+                float nv = mn + (mx - mn) * (p / 1000f);
+                vt.setText(String.format(Locale.US, fmt, nv * scale));
+                onCh.accept(nv);
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) { Haptics.tick(s); }
+            @Override public void onStopTrackingTouch(SeekBar s) {}
+        });
+        parent.addView(sb, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(26)));
+    }
+
+    private void addDialogToggle(LinearLayout parent, String label, boolean checked, java.util.function.Consumer<Boolean> onCh) {
+        LinearLayout row = new LinearLayout(ctx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(3), 0, dp(3));
+        TextView tv = new TextView(ctx);
+        tv.setText(label);
+        tv.setTextColor(0xFFEAE7DF);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        row.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Switch sw = new Switch(ctx);
+        sw.setChecked(checked);
+        sw.setThumbTintList(ColorStateList.valueOf(checked ? accentColor : 0xFF8E8C85));
+        sw.setOnCheckedChangeListener((b, isOn) -> {
+            Haptics.soft(b);
+            sw.setThumbTintList(ColorStateList.valueOf(isOn ? accentColor : 0xFF8E8C85));
+            onCh.accept(isOn);
+        });
+        row.addView(sw);
+        row.setOnClickListener(v -> sw.toggle());
+        parent.addView(row);
     }
 
     public void startLoop() {
@@ -669,9 +1044,7 @@ public class TimerOverlayView extends FrameLayout {
         updateStartBtn();
         ringView.triggerEcho(0.45f);
         updateDisplay(System.currentTimeMillis());
-        if (focusHidden) {
-            clockBox.post(this::glideRingToScreenCenter);
-        }
+        if (focusHidden) clockBox.post(this::glideRingToScreenCenter);
     }
 
     private void updateTabStyles() {
@@ -683,31 +1056,34 @@ public class TimerOverlayView extends FrameLayout {
         String label = running ? "Pause" : ((!isStopwatch && timerRemainingMs <= 0L) ? "Again" : "Start");
         startPauseBtn.setText(label);
         GradientDrawable bg = (GradientDrawable) startPauseBtn.getBackground();
+        bg.setCornerRadius(dp(24) * cornerScale);
         if (running) {
             bg.setColor(0x2EEFECE4);
-            bg.setStroke(dp(1), 0x52EFECE4);
+            bg.setStroke(dp(1), Color.argb(96, (accentColor >> 16) & 0xFF, (accentColor >> 8) & 0xFF, accentColor & 0xFF));
             startPauseBtn.setTextColor(0xFFF5F2EB);
         } else {
-            bg.setColor(0xFFE8E4DA);
+            bg.setColor(accentColor);
             bg.setStroke(0, Color.TRANSPARENT);
-            startPauseBtn.setTextColor(0xFF141518);
+            startPauseBtn.setTextColor(accentFgColor);
         }
     }
 
     private void updateBreathBtn() {
         String lbl = breathMode == 0 ? "Breath: Off"
-                : (breathMode == 1 ? "Breath: 4-4-4-4"
-                : (breathMode == 2 ? "Breath: 4-7-8" : "Breath: 5-5"));
+                : (breathMode == 1 ? "4-4-4-4"
+                : (breathMode == 2 ? "4-7-8"
+                : (breathMode == 3 ? "5-5"
+                : String.format(Locale.US, "%d-%d-%d", breathInSec, breathHold1Sec, breathOutSec))));
         breathBtn.setText(lbl);
-        setPillColor(breathBtn, breathMode > 0 ? 0x2CEFECE4 : 0x16EFECE4,
-                breathMode > 0 ? 0xFFF3F0E8 : 0xFFC5C2B9);
+        setPillColor(breathBtn, breathMode > 0 ? accentColor : 0x16EFECE4,
+                breathMode > 0 ? accentFgColor : 0xFFC5C2B9);
     }
 
     private void updateTogglePills() {
-        chimeBtn.setText(chimeEnabled ? "Chime: On" : "Chime: Off");
+        chimeBtn.setText(chimeEnabled ? "Chime" : "Muted");
         setPillColor(chimeBtn, chimeEnabled ? 0x2CEFECE4 : 0x14EFECE4,
                 chimeEnabled ? 0xFFF3F0E8 : 0xFF9C9A93);
-        dimBtn.setText(dimEnabled ? "Dim: On" : "Dim: Off");
+        dimBtn.setText(dimEnabled ? "Dim" : "Bright");
         setPillColor(dimBtn, dimEnabled ? 0x2CEFECE4 : 0x14EFECE4,
                 dimEnabled ? 0xFFF3F0E8 : 0xFF9C9A93);
     }
@@ -733,7 +1109,7 @@ public class TimerOverlayView extends FrameLayout {
             quietHint.setVisibility(VISIBLE);
             quietHint.setAlpha(0f);
             quietHint.animate().alpha(1f).setStartDelay(180).setDuration(320).start();
-            vignetteView.animate().alpha(dimEnabled ? 1f : 0.45f).setDuration(420).start();
+            vignetteView.animate().alpha(dimEnabled ? vignetteMaxAlpha : Math.max(0.35f, vignetteMaxAlpha * 0.45f)).setDuration(420).start();
         } else {
             focusBtn.setText("Quiet");
             setPillColor(focusBtn, 0x1AEFECE4, 0xFFE5E2D9);
@@ -744,7 +1120,7 @@ public class TimerOverlayView extends FrameLayout {
             clockBox.animate().translationY(0f).setDuration(340).setInterpolator(decel).start();
             quietHint.animate().alpha(0f).setDuration(160)
                     .withEndAction(() -> { if (!focusHidden) quietHint.setVisibility(GONE); }).start();
-            vignetteView.animate().alpha(dimEnabled ? 1f : 0.24f).setDuration(360).start();
+            vignetteView.animate().alpha(dimEnabled ? vignetteMaxAlpha : vignetteMaxAlpha * 0.24f).setDuration(360).start();
         }
     }
 
@@ -754,8 +1130,8 @@ public class TimerOverlayView extends FrameLayout {
             final int mm = m;
             boolean sel = (selectedMinutes == mm);
             TextView p = makeGlassPill(m + "m",
-                    sel ? 0xFFE8E4DA : 0x18EFECE4,
-                    sel ? 0xFF141518 : 0xFFDAD7CE,
+                    sel ? accentColor : 0x18EFECE4,
+                    sel ? accentFgColor : 0xFFDAD7CE,
                     v -> {
                         Haptics.tick(v);
                         selectedMinutes = mm;
@@ -763,27 +1139,25 @@ public class TimerOverlayView extends FrameLayout {
                         timerRemainingMs = timerDurationMs;
                         running = false;
                         halfwayChimeDone = false;
+                        if (boundConfig != null) { boundConfig.timerLastMinutes = mm; notifyStyleChanged(); }
                         rebuildDurationRow();
                         updateStartBtn();
                         ringView.triggerEcho(0.45f);
                         updateDisplay(System.currentTimeMillis());
                     });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(34));
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(33));
             lp.leftMargin = dp(3);
             lp.rightMargin = dp(3);
             presetDurRow.addView(p, lp);
         }
         boolean customSel = (selectedMinutes == -1);
         TextView customDur = makeGlassPill("Custom",
-                customSel ? 0xFFE8E4DA : 0x1CEFECE4,
-                customSel ? 0xFF141518 : 0xFFEAE7DF,
-                v -> {
-                    Haptics.soft(v);
-                    promptCustomMinutes();
-                });
+                customSel ? accentColor : 0x1CEFECE4,
+                customSel ? accentFgColor : 0xFFEAE7DF,
+                v -> { Haptics.soft(v); promptCustomMinutes(); });
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(34));
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(33));
         clp.leftMargin = dp(3);
         clp.rightMargin = dp(3);
         presetDurRow.addView(customDur, clp);
@@ -795,17 +1169,18 @@ public class TimerOverlayView extends FrameLayout {
             final String nm = BACKDROP_NAMES[i];
             boolean sel = nm.equals(activeBackdrop);
             TextView p = makeGlassPill(BACKDROP_LABELS[i],
-                    sel ? 0xFFE8E4DA : 0x16EFECE4,
-                    sel ? 0xFF141518 : 0xFFD4D1C8,
+                    sel ? accentColor : 0x16EFECE4,
+                    sel ? accentFgColor : 0xFFD4D1C8,
                     v -> {
                         Haptics.tick(v);
                         activeBackdrop = nm;
+                        if (boundConfig != null) { boundConfig.timerLastBackdrop = nm; notifyStyleChanged(); }
                         cb.onBackdropSelected(nm);
                         ringView.triggerEcho(0.5f);
                         rebuildBackdropRow();
                     });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(32));
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(31));
             lp.leftMargin = dp(3);
             lp.rightMargin = dp(3);
             backdropRow.addView(p, lp);
@@ -822,7 +1197,7 @@ public class TimerOverlayView extends FrameLayout {
             empty.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
             empty.setGravity(Gravity.CENTER);
             empty.setTextAlignment(TEXT_ALIGNMENT_CENTER);
-            empty.setPadding(dp(8), dp(22), dp(8), dp(12));
+            empty.setPadding(dp(8), dp(20), dp(8), dp(10));
             lapList.addView(empty, new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
             return;
@@ -883,6 +1258,7 @@ public class TimerOverlayView extends FrameLayout {
                             timerRemainingMs = timerDurationMs;
                             running = false;
                             halfwayChimeDone = false;
+                            if (boundConfig != null) { boundConfig.timerLastMinutes = m; notifyStyleChanged(); }
                             rebuildDurationRow();
                             updateStartBtn();
                             ringView.triggerEcho(0.4f);
@@ -897,23 +1273,38 @@ public class TimerOverlayView extends FrameLayout {
     private void updateDisplay(long now) {
         float density = ctx.getResources().getDisplayMetrics().density;
         float ringDp = ringSizePx / Math.max(1f, density);
+        float pr;
         if (isStopwatch) {
             timeText.setText(formatMs(swElapsedMs, true));
             float baseSp = swElapsedMs >= 3600_000L ? 32f : 38f;
-            timeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.min(baseSp, ringDp * 0.145f));
-            ringView.progress = (swElapsedMs % 60_000L) / 60_000f;
+            timeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.min(baseSp, ringDp * 0.145f) * textScale);
+            pr = (swElapsedMs % 60_000L) / 60_000f;
+            ringView.progress = pr;
         } else {
             timeText.setText(formatMs(timerRemainingMs, false));
             float baseSp = timerRemainingMs >= 3600_000L ? 34f : 48f;
-            timeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.min(baseSp, ringDp * 0.175f));
-            ringView.progress = timerDurationMs > 0
+            timeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.min(baseSp, ringDp * 0.175f) * textScale);
+            pr = timerDurationMs > 0
                     ? Math.max(0f, Math.min(1f, timerRemainingMs / (float) timerDurationMs))
                     : 0f;
+            ringView.progress = pr;
         }
 
-        // Smooth organic breathing guide animation + calm halo
+        // Sub-meta readout (Finish time / % elapsed)
+        if (showMeta == FluidConfig.TMETA_OFF || isStopwatch) {
+            metaLabel.setVisibility(GONE);
+        } else {
+            metaLabel.setVisibility(VISIBLE);
+            int pct = Math.round((1f - pr) * 100f);
+            String endStr = END_TIME_FMT.format(new Date(now + Math.max(0L, timerRemainingMs)));
+            if (showMeta == FluidConfig.TMETA_END_TIME) metaLabel.setText("ends " + endStr);
+            else if (showMeta == FluidConfig.TMETA_PERCENT) metaLabel.setText(pct + "% complete");
+            else metaLabel.setText(pct + "%  ·  " + endStr);
+        }
+
+        // Smooth breathing guide + ambient idle halo
         float halo = 0.24f;
-        if (breathMode == 1) { // Box 4-4-4-4
+        if (breathMode == 1) {
             float p = (now % 16000L) / 1000f;
             float e;
             if (p < 4f) { e = easeInOut(p / 4f); breathLabel.setText("inhale"); }
@@ -922,7 +1313,7 @@ public class TimerOverlayView extends FrameLayout {
             else { e = 0f; breathLabel.setText("rest"); }
             ringView.breathScale = 0.90f + 0.10f * e;
             halo = 0.30f + 0.65f * e;
-        } else if (breathMode == 2) { // Calm 4-7-8
+        } else if (breathMode == 2) {
             float p = (now % 19000L) / 1000f;
             float e;
             if (p < 4f) { e = easeInOut(p / 4f); breathLabel.setText("inhale"); }
@@ -930,12 +1321,26 @@ public class TimerOverlayView extends FrameLayout {
             else { e = 1f - easeInOut((p - 11f) / 8f); breathLabel.setText("exhale slowly"); }
             ringView.breathScale = 0.90f + 0.10f * e;
             halo = 0.30f + 0.65f * e;
-        } else if (breathMode == 3) { // Coherent 5-5
+        } else if (breathMode == 3) {
             float p = (now % 10000L) / 1000f;
             float e = p < 5f ? easeInOut(p / 5f) : (1f - easeInOut((p - 5f) / 5f));
             breathLabel.setText(p < 5f ? "inhale" : "exhale");
             ringView.breathScale = 0.91f + 0.09f * e;
             halo = 0.28f + 0.62f * e;
+        } else if (breathMode == 4) {
+            float tIn = Math.max(2f, breathInSec);
+            float tH1 = Math.max(0f, breathHold1Sec);
+            float tOut = Math.max(2f, breathOutSec);
+            float tH2 = Math.max(0f, breathHold2Sec);
+            float total = Math.max(4f, tIn + tH1 + tOut + tH2);
+            float p = ((now / 1000.0f) % total);
+            float e;
+            if (p < tIn) { e = easeInOut(p / tIn); breathLabel.setText("inhale"); }
+            else if (p < tIn + tH1) { e = 1f; breathLabel.setText("hold"); }
+            else if (p < tIn + tH1 + tOut) { e = 1f - easeInOut((p - tIn - tH1) / tOut); breathLabel.setText("exhale"); }
+            else { e = 0f; breathLabel.setText("rest"); }
+            ringView.breathScale = 0.90f + 0.10f * e;
+            halo = 0.28f + 0.64f * e;
         } else {
             if (running) {
                 float p = (now % 5400L) / 5400f;
@@ -953,6 +1358,7 @@ public class TimerOverlayView extends FrameLayout {
         }
         ringView.haloStrength = halo;
         ringView.running = running;
+        ringView.echoesEnabled = showEchoes;
         ringView.stepEchoes(now);
         ringView.invalidate();
     }
@@ -1013,14 +1419,22 @@ public class TimerOverlayView extends FrameLayout {
     }
 
     /**
-     * Minimalist watch-face dial ring with cached unit RadialGradient (zero per-frame GC),
-     * safe outer headroom so the halo and ripple echoes never clip to a square.
+     * Horological zen dial view supporting 6 styles:
+     * Ticks, Minimal Ring, Dots, Arc Only, Compass, and Orbit.
      */
     private static class RingView extends View {
         float progress = 1f;
         float breathScale = 1f;
         float haloStrength = 0.24f;
         boolean running = false;
+
+        int accentColor = 0xFFE8E4DA;
+        int dialStyle = FluidConfig.DIAL_TICKS;
+        float widthScale = 1.0f;
+        float sizeScale = 1.0f;
+        boolean showBead = true;
+        boolean echoesEnabled = true;
+        boolean arcGradient = true;
 
         private static class Echo {
             final long startMs;
@@ -1033,6 +1447,7 @@ public class TimerOverlayView extends FrameLayout {
         final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint innerRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint tickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint arcGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint arcPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1040,7 +1455,11 @@ public class TimerOverlayView extends FrameLayout {
         final Paint echoPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         final RadialGradient haloShader;
         final Matrix haloMatrix = new Matrix();
+        final Matrix sweepMatrix = new Matrix();
+        SweepGradient sweepShader;
+        int lastSweepAccent = 0;
         final RectF rect = new RectF();
+        final RectF orbitRect = new RectF();
         final float d;
 
         RingView(Context ctx) {
@@ -1058,11 +1477,12 @@ public class TimerOverlayView extends FrameLayout {
             fillPaint.setColor(0x200A0C12);
 
             innerRingPaint.setStyle(Paint.Style.STROKE);
-            innerRingPaint.setColor(0x14EFECE4);
+            innerRingPaint.setColor(0x18EFECE4);
             innerRingPaint.setStrokeWidth(0.9f * d);
 
             tickPaint.setStyle(Paint.Style.STROKE);
             tickPaint.setStrokeCap(Paint.Cap.ROUND);
+            dotPaint.setStyle(Paint.Style.FILL);
 
             trackPaint.setStyle(Paint.Style.STROKE);
             trackPaint.setColor(0x24EFECE4);
@@ -1070,22 +1490,17 @@ public class TimerOverlayView extends FrameLayout {
 
             arcGlowPaint.setStyle(Paint.Style.STROKE);
             arcGlowPaint.setStrokeCap(Paint.Cap.ROUND);
-            arcGlowPaint.setColor(0x2EEFECE4);
-            arcGlowPaint.setStrokeWidth(8.0f * d);
 
             arcPaint.setStyle(Paint.Style.STROKE);
             arcPaint.setStrokeCap(Paint.Cap.ROUND);
-            arcPaint.setColor(0xEEE8E4DA);
-            arcPaint.setStrokeWidth(2.6f * d);
 
             beadPaint.setStyle(Paint.Style.FILL);
-            beadPaint.setColor(0xFFF6F3EC);
-
             echoPaint.setStyle(Paint.Style.STROKE);
             echoPaint.setStrokeWidth(1.2f * d);
         }
 
         void triggerEcho(float strength) {
+            if (!echoesEnabled) return;
             echoes.add(new Echo(System.currentTimeMillis(), Math.max(0.15f, Math.min(1f, strength))));
             if (echoes.size() > 5) echoes.remove(0);
         }
@@ -1101,67 +1516,153 @@ public class TimerOverlayView extends FrameLayout {
             float w = getWidth(), h = getHeight();
             if (w <= 0f || h <= 0f) return;
             float cx = w * 0.5f, cy = h * 0.5f;
-            // 0.365 leaves generous headroom so halo (1.30x) and echoes (1.28x) NEVER hit box edge
-            float baseR = Math.min(w, h) * 0.365f;
+            float baseR = Math.min(w, h) * 0.365f * sizeScale;
             float r = baseR * breathScale;
             long now = System.currentTimeMillis();
 
-            // 1. Soft breathing radial halo (cached shader scaled via matrix)
+            int accR = (accentColor >> 16) & 0xFF;
+            int accG = (accentColor >> 8) & 0xFF;
+            int accB = accentColor & 0xFF;
+
+            // 1. Soft breathing radial halo
             float haloR = r * 1.32f;
             haloMatrix.reset();
             haloMatrix.setScale(haloR, haloR);
             haloMatrix.postTranslate(cx, cy);
             haloShader.setLocalMatrix(haloMatrix);
-            haloPaint.setAlpha(Math.round((0.08f + 0.16f * haloStrength) * 255f));
+            haloPaint.setAlpha(Math.round((0.08f + 0.17f * haloStrength) * 255f));
             c.drawCircle(cx, cy, haloR, haloPaint);
 
-            // 2. Expanding calm echo ripples
-            for (Echo ec : echoes) {
-                float t = (now - ec.startMs) / 1650f;
-                if (t < 0f || t > 1f) continue;
-                float ease = 1f - (1f - t) * (1f - t);
-                float er = r + baseR * 0.30f * ease;
-                int ea = Math.round(ec.alpha * (1f - ease) * 145f);
-                echoPaint.setColor(Color.argb(ea, 239, 236, 228));
-                c.drawCircle(cx, cy, er, echoPaint);
+            // 2. Expanding echo ripples
+            if (echoesEnabled) {
+                for (Echo ec : echoes) {
+                    float t = (now - ec.startMs) / 1650f;
+                    if (t < 0f || t > 1f) continue;
+                    float ease = 1f - (1f - t) * (1f - t);
+                    float er = r + baseR * 0.30f * ease;
+                    int ea = Math.round(ec.alpha * (1f - ease) * 145f);
+                    echoPaint.setColor(Color.argb(ea, accR, accG, accB));
+                    c.drawCircle(cx, cy, er, echoPaint);
+                }
             }
 
-            // 3. Quiet tinted center disc + delicate inner rim
-            c.drawCircle(cx, cy, r - 4f * d, fillPaint);
-            c.drawCircle(cx, cy, r - 14f * d, innerRingPaint);
+            // 3. Quiet center disc & inner dial bezel
+            if (dialStyle != FluidConfig.DIAL_ARC) {
+                c.drawCircle(cx, cy, r - 4f * d, fillPaint);
+            }
+            if (dialStyle == FluidConfig.DIAL_TICKS || dialStyle == FluidConfig.DIAL_RING
+                    || dialStyle == FluidConfig.DIAL_COMPASS) {
+                innerRingPaint.setColor(Color.argb(26, accR, accG, accB));
+                c.drawCircle(cx, cy, r - 14f * d, innerRingPaint);
+            }
 
-            // 4. 60 delicate hairline watch-face dial ticks
-            float outerTick = r - 6f * d;
-            for (int i = 0; i < 60; i++) {
-                boolean major = (i % 5 == 0);
-                double a = (i * 6.0 - 90.0) * Math.PI / 180.0;
-                float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
-                float innerTick = outerTick - (major ? 6.0f : 3.0f) * d;
-                tickPaint.setStrokeWidth((major ? 1.2f : 0.75f) * d);
-                tickPaint.setColor(major ? 0x4CEFECE4 : 0x20EFECE4);
-                c.drawLine(cx + ca * innerTick, cy + sa * innerTick,
-                        cx + ca * outerTick, cy + sa * outerTick, tickPaint);
+            // 4. Dial markers per style
+            if (dialStyle == FluidConfig.DIAL_TICKS) {
+                float outerTick = r - 6f * d;
+                for (int i = 0; i < 60; i++) {
+                    boolean major = (i % 5 == 0);
+                    double a = (i * 6.0 - 90.0) * Math.PI / 180.0;
+                    float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+                    float innerTick = outerTick - (major ? 6.2f : 3.0f) * d;
+                    tickPaint.setStrokeWidth((major ? 1.25f : 0.75f) * d);
+                    tickPaint.setColor(major ? Color.argb(92, accR, accG, accB) : 0x22EFECE4);
+                    c.drawLine(cx + ca * innerTick, cy + sa * innerTick,
+                            cx + ca * outerTick, cy + sa * outerTick, tickPaint);
+                }
+            } else if (dialStyle == FluidConfig.DIAL_DOTS) {
+                float dotR = r - 10f * d;
+                for (int i = 0; i < 12; i++) {
+                    boolean q = (i % 3 == 0);
+                    double a = (i * 30.0 - 90.0) * Math.PI / 180.0;
+                    float dx = cx + (float) Math.cos(a) * dotR;
+                    float dy = cy + (float) Math.sin(a) * dotR;
+                    dotPaint.setColor(q ? Color.argb(145, accR, accG, accB) : Color.argb(60, accR, accG, accB));
+                    c.drawCircle(dx, dy, (q ? 2.6f : 1.5f) * d, dotPaint);
+                }
+            } else if (dialStyle == FluidConfig.DIAL_COMPASS) {
+                // Fine degree ticks + delicate cardinal ticks
+                float outer = r - 5f * d;
+                for (int i = 0; i < 24; i++) {
+                    boolean card = (i % 6 == 0);
+                    double a = (i * 15.0 - 90.0) * Math.PI / 180.0;
+                    float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+                    float inner = outer - (card ? 10.5f : 3.5f) * d;
+                    tickPaint.setStrokeWidth((card ? 1.4f : 0.75f) * d);
+                    tickPaint.setColor(card ? Color.argb(122, accR, accG, accB) : 0x24EFECE4);
+                    c.drawLine(cx + ca * inner, cy + sa * inner, cx + ca * outer, cy + sa * outer, tickPaint);
+                }
+                // Faint outer compass bezel
+                innerRingPaint.setColor(Color.argb(24, accR, accG, accB));
+                c.drawCircle(cx, cy, r + 9f * d, innerRingPaint);
+            } else if (dialStyle == FluidConfig.DIAL_ORBIT) {
+                // Counter-rotating gentle orbital rings
+                float rot1 = (now * (running ? 0.012f : 0.004f)) % 360f;
+                float rot2 = (-now * (running ? 0.009f : 0.003f)) % 360f;
+                c.save();
+                c.rotate(rot1, cx, cy);
+                orbitRect.set(cx - r * 1.07f, cy - r * 0.90f, cx + r * 1.07f, cy + r * 0.90f);
+                innerRingPaint.setColor(Color.argb(46, accR, accG, accB));
+                c.drawOval(orbitRect, innerRingPaint);
+                c.restore();
+
+                c.save();
+                c.rotate(rot2, cx, cy);
+                orbitRect.set(cx - r * 0.94f, cy - r * 1.08f, cx + r * 0.94f, cy + r * 1.08f);
+                innerRingPaint.setColor(Color.argb(28, accR, accG, accB));
+                c.drawOval(orbitRect, innerRingPaint);
+                // Delicate orbiting moon dot
+                double ma = Math.toRadians(rot2 * 1.5);
+                float mx = cx + (float) Math.cos(ma) * r * 0.94f;
+                float my = cy + (float) Math.sin(ma) * r * 1.08f;
+                dotPaint.setColor(Color.argb(145, accR, accG, accB));
+                c.drawCircle(mx, my, 2.2f * d, dotPaint);
+                c.restore();
             }
 
             // 5. Base hairline track
             rect.set(cx - r, cy - r, cx + r, cy + r);
-            c.drawArc(rect, 0f, 360f, false, trackPaint);
+            if (dialStyle != FluidConfig.DIAL_ARC) {
+                trackPaint.setStrokeWidth(1.5f * widthScale * d);
+                c.drawArc(rect, 0f, 360f, false, trackPaint);
+            }
 
-            // 6. Glowing progress arc + luminous alabaster tip bead
+            // 6. Luminous progress arc (with subtle alabaster-accent SweepGradient) + tip bead
             float sweep = Math.max(0f, Math.min(360f, progress * 360f));
             if (sweep > 0.5f) {
-                arcGlowPaint.setColor(Color.argb(Math.round((0.14f + 0.14f * haloStrength) * 255f), 239, 236, 228));
+                arcGlowPaint.setStrokeWidth(8.4f * widthScale * d);
+                arcGlowPaint.setColor(Color.argb(Math.round((0.14f + 0.14f * haloStrength) * 255f), accR, accG, accB));
+                arcPaint.setStrokeWidth(2.6f * widthScale * d);
+                if (arcGradient) {
+                    if (sweepShader == null || lastSweepAccent != accentColor) {
+                        lastSweepAccent = accentColor;
+                        int softEnd = Color.argb(255,
+                                Math.min(255, (accR + 255) / 2),
+                                Math.min(255, (accG + 255) / 2),
+                                Math.min(255, (accB + 255) / 2));
+                        sweepShader = new SweepGradient(0f, 0f,
+                                new int[]{Color.argb(150, accR, accG, accB), accentColor, softEnd, accentColor},
+                                new float[]{0f, 0.45f, 0.85f, 1f});
+                    }
+                    sweepMatrix.reset();
+                    sweepMatrix.setRotate(-90f);
+                    sweepMatrix.postTranslate(cx, cy);
+                    sweepShader.setLocalMatrix(sweepMatrix);
+                    arcPaint.setShader(sweepShader);
+                } else {
+                    arcPaint.setShader(null);
+                    arcPaint.setColor(Color.argb(238, accR, accG, accB));
+                }
                 c.drawArc(rect, -90f, sweep, false, arcGlowPaint);
                 c.drawArc(rect, -90f, sweep, false, arcPaint);
 
-                if (sweep < 358f) {
+                if (showBead && sweep < 358f) {
                     double tipRad = (-90.0 + sweep) * Math.PI / 180.0;
                     float bx = cx + (float) Math.cos(tipRad) * r;
                     float by = cy + (float) Math.sin(tipRad) * r;
-                    beadPaint.setColor(0x52EFECE4);
-                    c.drawCircle(bx, by, (running ? 6.2f : 4.8f) * d, beadPaint);
-                    beadPaint.setColor(0xFFF6F3EC);
-                    c.drawCircle(bx, by, (running ? 3.2f : 2.6f) * d, beadPaint);
+                    beadPaint.setColor(Color.argb(92, accR, accG, accB));
+                    c.drawCircle(bx, by, (running ? 6.6f : 5.0f) * Math.max(0.85f, widthScale * 0.9f) * d, beadPaint);
+                    beadPaint.setColor(0xFFF8F6F0);
+                    c.drawCircle(bx, by, (running ? 3.3f : 2.7f) * Math.max(0.85f, widthScale * 0.9f) * d, beadPaint);
                 }
             }
         }
@@ -1202,24 +1703,25 @@ public class TimerOverlayView extends FrameLayout {
     }
 
     private void setSegTabStyle(TextView tv, boolean active) {
-        tv.setTextColor(active ? 0xFF141518 : 0xFFC5C2B9);
+        tv.setTextColor(active ? accentFgColor : 0xFFC5C2B9);
         GradientDrawable bg = (GradientDrawable) tv.getBackground();
-        bg.setColor(active ? 0xFFE8E4DA : 0x00000000);
+        bg.setColor(active ? accentColor : 0x00000000);
+        bg.setCornerRadius(dp(17) * cornerScale);
     }
 
     private TextView makeGlassPill(String txt, int bgCol, int fgCol, OnClickListener l) {
         TextView tv = new TextView(ctx);
         tv.setText(txt);
         tv.setTextColor(fgCol);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.8f);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.6f);
         tv.getPaint().setFakeBoldText(true);
         tv.setGravity(Gravity.CENTER);
         tv.setTextAlignment(TEXT_ALIGNMENT_CENTER);
         tv.setIncludeFontPadding(false);
-        tv.setPadding(dp(13), dp(6), dp(13), dp(6));
+        tv.setPadding(dp(12), dp(6), dp(12), dp(6));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(bgCol);
-        bg.setCornerRadius(dp(17));
+        bg.setCornerRadius(dp(17) * cornerScale);
         bg.setStroke(dp(1), 0x1EEFECE4);
         tv.setBackground(bg);
         if (l != null) tv.setOnClickListener(l);
@@ -1230,6 +1732,7 @@ public class TimerOverlayView extends FrameLayout {
         tv.setTextColor(fgCol);
         GradientDrawable bg = (GradientDrawable) tv.getBackground();
         bg.setColor(bgCol);
+        bg.setCornerRadius(dp(17) * cornerScale);
     }
 
     private TextView makeActionBtn(String txt, int bgCol, int fgCol, boolean bordered, OnClickListener l) {
@@ -1243,7 +1746,7 @@ public class TimerOverlayView extends FrameLayout {
         tv.setIncludeFontPadding(false);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(bgCol);
-        bg.setCornerRadius(dp(24));
+        bg.setCornerRadius(dp(24) * cornerScale);
         if (bordered) bg.setStroke(dp(1), 0x22EFECE4);
         tv.setBackground(bg);
         tv.setOnClickListener(l);

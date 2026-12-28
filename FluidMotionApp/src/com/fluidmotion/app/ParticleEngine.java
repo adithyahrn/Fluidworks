@@ -690,6 +690,107 @@ public class ParticleEngine {
         return n / 4;
     }
 
+    /**
+     * Music-reactive waveform spring guide (strictly additive — untouched when audio is off).
+     * Gently pulls particles into a flowing Ribbon, Circle, Mirror, or Spectrum waveform
+     * while preserving fluid drift, touch swipes, bursts, and wall collisions.
+     */
+    public void applyWaveformGuide(float dt, float aspectRatio, int count,
+                                   float[] waveform, int waveMode, float strength,
+                                   float bass, float mid, float treble, float energy) {
+        if (waveform == null || waveform.length < 4 || waveMode == FluidConfig.AUDIO_WAVE_DRIFT) return;
+        int n = Math.max(50, Math.min(MAX_PARTICLES, count));
+        float safeDt = clamp(dt, 0.001f, 0.035f);
+        float safeAspect = clamp(aspectRatio, 0.35f, 3.0f);
+        float st = clamp(strength, 0.2f, 2.0f);
+
+        // Smooth presence: gently forms the resting wave line even in quiet moments,
+        // then surges into full motion as soon as music plays.
+        float activity = clamp(energy * 1.15f, 0f, 1.4f);
+        float springK = (3.4f + activity * 5.2f) * st;
+        float dampMul = (float) Math.pow(0.86f, safeDt * 60f);
+
+        // Subtle idle breath shimmer so the waveform feels alive between notes
+        float idleAmp = 0.018f + Math.min(0.05f, bass * 0.035f);
+        float waveAmp = (0.16f + Math.min(0.24f, bass * 0.14f + energy * 0.08f)) * (0.75f + st * 0.25f);
+        int wLen = waveform.length;
+        int bars = 32;
+
+        // Reserve ~82% of particles for the crisp waveform and let ~18% float freely as ambient dust
+        int waveCount = Math.round(n * 0.84f);
+
+        for (int i = 0; i < waveCount; i++) {
+            float pSeed = seed[i];
+            float t = (i + 0.5f) / (float) waveCount;
+            float tu, tv;
+
+            if (waveMode == FluidConfig.AUDIO_WAVE_CIRCLE) {
+                float angle = t * 6.2831855f;
+                // Sample mirrored smoothly around the circle so seam never pops
+                float wt = (float) Math.abs(Math.sin(t * 3.1415927f));
+                float wv = sampleWave(waveform, wLen, wt);
+                float baseR = 0.21f + Math.min(0.11f, bass * 0.085f);
+                float shimmer = (float) Math.sin(angle * 4f + simTime * (1.8f + mid * 2.2f)) * idleAmp * 0.7f;
+                float thick = (pSeed - 0.5f) * (0.022f + treble * 0.030f);
+                float rad = baseR + wv * waveAmp * 0.58f + shimmer + thick;
+                tu = 0.5f + ((float) Math.cos(angle) * rad) / safeAspect;
+                tv = 0.5f + (float) Math.sin(angle) * rad;
+            } else if (waveMode == FluidConfig.AUDIO_WAVE_MIRROR) {
+                float side = (i & 1) == 0 ? 1f : -1f;
+                float wv = Math.abs(sampleWave(waveform, wLen, t));
+                float env = (float) Math.sin(t * 3.1415927f);
+                float shimmer = (float) Math.sin(t * 14f + simTime * 2.6f) * idleAmp * 0.5f;
+                float gap = 0.028f + Math.min(0.055f, bass * 0.045f);
+                float offset = (wv * waveAmp * 0.92f + Math.abs(shimmer)) * (0.32f + 0.68f * env);
+                float thick = (pSeed - 0.5f) * (0.026f + treble * 0.035f);
+                tu = 0.05f + t * 0.90f;
+                tv = 0.50f + side * (gap + offset) + thick;
+            } else if (waveMode == FluidConfig.AUDIO_WAVE_SPECTRUM) {
+                int bar = Math.min(bars - 1, (int) (t * bars));
+                float bt = (bar + 0.5f) / (float) bars;
+                float wv1 = Math.abs(sampleWave(waveform, wLen, bt));
+                float wv2 = Math.abs(sampleWave(waveform, wLen, Math.min(1f, bt + 0.015f)));
+                float amp = Math.max(wv1, wv2);
+                // Smooth standing-bar height responding to bass + local waveform + gentle treble sparkle
+                float barH = 0.04f + (amp * (0.44f + bass * 0.22f) + (float) Math.sin(bt * 9f + simTime * 2.2f) * idleAmp * 0.5f);
+                barH = clamp(barH, 0.04f, 0.68f);
+                float fracInBar = pSeed;
+                float jitterX = (((i * 37) % 100) / 100f - 0.5f) * (0.62f / bars);
+                tu = 0.05f + bt * 0.90f + jitterX;
+                tv = 0.20f + fracInBar * barH;
+            } else { // AUDIO_WAVE_RIBBON (default)
+                float wv = sampleWave(waveform, wLen, t);
+                float env = (float) Math.sin(t * 3.1415927f);
+                float shimmer = (float) Math.sin(t * 10f + simTime * (2.0f + mid * 2.4f)) * idleAmp;
+                float thick = (pSeed - 0.5f) * (0.030f + treble * 0.042f);
+                tu = 0.04f + t * 0.92f;
+                tv = 0.50f + (wv * waveAmp + shimmer) * (0.28f + 0.72f * env) + thick;
+            }
+
+            float dx = (tu - u[i]) * safeAspect;
+            float dy = tv - v[i];
+            float dist = (float) Math.sqrt(dx * dx + dy * dy);
+            // Soft cap so particles flung far away by a swipe flow back gracefully without snapping
+            if (dist > 0.45f) {
+                float s = 0.45f / dist;
+                dx *= s;
+                dy *= s;
+            }
+            float pvx = vx[i] * dampMul + dx * springK * safeDt * 1.45f;
+            float pvy = vy[i] * dampMul + dy * springK * safeDt * 1.45f;
+            vx[i] = clamp(pvx, -2.2f, 2.2f);
+            vy[i] = clamp(pvy, -2.2f, 2.2f);
+        }
+    }
+
+    private static float sampleWave(float[] wave, int len, float t) {
+        float pos = clamp(t, 0f, 1f) * (len - 1);
+        int i0 = (int) pos;
+        int i1 = Math.min(len - 1, i0 + 1);
+        float frac = pos - i0;
+        return wave[i0] + (wave[i1] - wave[i0]) * frac;
+    }
+
     private static float clamp(float v, float lo, float hi) {
         return v < lo ? lo : (v > hi ? hi : v);
     }

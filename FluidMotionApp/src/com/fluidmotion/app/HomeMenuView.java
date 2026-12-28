@@ -30,8 +30,12 @@ public class HomeMenuView extends View implements Choreographer.FrameCallback {
     }
 
     private static class Stone {
-        final String label;
-        final String sub;
+        String label;
+        String sub;
+        final String stdLabel;
+        final String stdSub;
+        final String poetLabel;
+        final String poetSub;
         final int action;
         final int row; // 0, 1, 2
         final int col; // 0=left, 1=right
@@ -50,9 +54,14 @@ public class HomeMenuView extends View implements Choreographer.FrameCallback {
         boolean pressed = false;
         final RectF rect = new RectF();
 
-        Stone(String label, String sub, int action, int row, int col, boolean primary, float phase) {
+        Stone(String label, String sub, String poetLabel, String poetSub,
+              int action, int row, int col, boolean primary, float phase) {
             this.label = label;
             this.sub = sub;
+            this.stdLabel = label;
+            this.stdSub = sub;
+            this.poetLabel = poetLabel;
+            this.poetSub = poetSub;
             this.action = action;
             this.row = row;
             this.col = col;
@@ -63,8 +72,8 @@ public class HomeMenuView extends View implements Choreographer.FrameCallback {
 
     private static class Ripple {
         float x, y, r, maxR, alpha;
-        Ripple(float x, float y, float maxR) {
-            this.x = x; this.y = y; this.r = 6f; this.maxR = maxR; this.alpha = 0.38f;
+        Ripple(float x, float y, float maxR, float alpha) {
+            this.x = x; this.y = y; this.r = 6f; this.maxR = maxR; this.alpha = alpha;
         }
     }
 
@@ -104,17 +113,30 @@ public class HomeMenuView extends View implements Choreographer.FrameCallback {
     private boolean wakeActive = false;
     private float wakeX, wakeY;
 
+    // Live style customization (does not alter spring solver math)
+    private String homeTitle = "Fluidworks";
+    private int stoneStyle = FluidConfig.STONE_GLASS;
+    private float motionScale = 1.0f;
+    private boolean showSubtitles = true;
+    private boolean showHalo = true;
+    private boolean tiltEnabled = true;
+    private int accentColor = 0xFFE8E4DA;
+    private boolean lightTheme = false;
+    private float wordmarkScale = 1.0f;
+    private float rippleScale = 1.0f;
+    private boolean poeticLabels = false;
+
     public HomeMenuView(Context ctx, Callbacks cb) {
         super(ctx);
         this.cb = cb;
 
         // Clean 3x2 balanced river-stone layout (never overlaps on any screen!)
-        stones.add(new Stone("Fluid", "touch flow", ACT_FLUID, 0, 0, true, 0.0f));
-        stones.add(new Stone("Particles", "drifting light", ACT_PARTICLES, 0, 1, true, 1.8f));
-        stones.add(new Stone("Timer", "still focus", ACT_TIMER, 1, 0, false, 3.1f));
-        stones.add(new Stone("Themes", "looks & play", ACT_THEMES, 1, 1, false, 4.4f));
-        stones.add(new Stone("Wallpaper", null, ACT_WALLPAPER, 2, 0, false, 2.2f));
-        stones.add(new Stone("Settings", null, ACT_SETTINGS, 2, 1, false, 5.1f));
+        stones.add(new Stone("Fluid", "touch flow", "Flow", "liquid silk", ACT_FLUID, 0, 0, true, 0.0f));
+        stones.add(new Stone("Particles", "drifting light", "Light", "floating dust", ACT_PARTICLES, 0, 1, true, 1.8f));
+        stones.add(new Stone("Timer", "still focus", "Still", "quiet breath", ACT_TIMER, 1, 0, false, 3.1f));
+        stones.add(new Stone("Themes", "looks & play", "Palette", "curated moods", ACT_THEMES, 1, 1, false, 4.4f));
+        stones.add(new Stone("Wallpaper", null, "Canvas", null, ACT_WALLPAPER, 2, 0, false, 2.2f));
+        stones.add(new Stone("Settings", null, "Tune", null, ACT_SETTINGS, 2, 1, false, 5.1f));
 
         Typeface serif = Typeface.create(Typeface.SERIF, Typeface.NORMAL);
         titlePaint.setTypeface(serif);
@@ -144,6 +166,33 @@ public class HomeMenuView extends View implements Choreographer.FrameCallback {
         ripplePaint.setStrokeWidth(dp(1.1f));
     }
 
+    public void applyStyle(FluidConfig cfg) {
+        if (cfg == null) return;
+        this.homeTitle = (cfg.homeTitle == null || cfg.homeTitle.trim().isEmpty()) ? "Fluidworks" : cfg.homeTitle.trim();
+        this.stoneStyle = cfg.homeStoneStyle;
+        this.motionScale = Math.max(0f, Math.min(1.8f, cfg.homeMotionScale));
+        this.showSubtitles = cfg.homeShowSubtitles;
+        this.showHalo = cfg.homeShowHalo;
+        this.tiltEnabled = cfg.homeTiltEnabled;
+        this.accentColor = cfg.uiAccentColor;
+        this.lightTheme = cfg.isLightUiTheme();
+        this.wordmarkScale = Math.max(0.75f, Math.min(1.35f, cfg.homeWordmarkScale));
+        this.rippleScale = Math.max(0f, Math.min(1.8f, cfg.homeRippleScale));
+        this.poeticLabels = cfg.homePoeticLabels;
+
+        for (Stone s : stones) {
+            s.label = poeticLabels ? s.poetLabel : s.stdLabel;
+            s.sub = poeticLabels ? s.poetSub : s.stdSub;
+        }
+
+        Typeface tf = cfg.getDisplayTypeface();
+        titlePaint.setTypeface(tf);
+        float baseSp = this.homeTitle.length() > 12 ? 34f : 44f;
+        titlePaint.setTextSize(sp(baseSp * wordmarkScale));
+        stoneText.setTypeface(tf);
+        invalidate();
+    }
+
     public void setSafeInsets(int top, int bottom) {
         this.insetTop = top;
         this.insetBottom = bottom;
@@ -151,6 +200,11 @@ public class HomeMenuView extends View implements Choreographer.FrameCallback {
     }
 
     public void setTilt(float tx, float ty) {
+        if (!tiltEnabled) {
+            this.tiltX = 0f;
+            this.tiltY = 0f;
+            return;
+        }
         this.tiltX = Math.max(-1f, Math.min(1f, tx));
         this.tiltY = Math.max(-1f, Math.min(1f, ty));
     }
@@ -258,8 +312,9 @@ public class HomeMenuView extends View implements Choreographer.FrameCallback {
         smoothTiltY += (tiltY - smoothTiltY) * 0.08f;
 
         // Critically damped title spring (gentle, rock-solid)
-        float tTx = smoothTiltX * dp(6) + (float) Math.sin(time * 0.45f) * dp(2.0f);
-        float tTy = smoothTiltY * dp(4) + (float) Math.cos(time * 0.38f) * dp(2.5f);
+        float m = motionScale;
+        float tTx = (tiltEnabled ? smoothTiltX * dp(6) : 0f) + (float) Math.sin(time * 0.45f) * dp(2.0f) * m;
+        float tTy = (tiltEnabled ? smoothTiltY * dp(4) : 0f) + (float) Math.cos(time * 0.38f) * dp(2.5f) * m;
         titleVx += ((tTx - titleOx) * 42f - titleVx * 9.5f) * dt;
         titleVy += ((tTy - titleOy) * 42f - titleVy * 9.5f) * dt;
         titleOx += titleVx * dt;
@@ -270,10 +325,10 @@ public class HomeMenuView extends View implements Choreographer.FrameCallback {
         float kDamp = 12.5f;   // Near-critical damping (smooth settle, tiny gentle overshoot)
 
         for (Stone s : stones) {
-            float bobX = (float) Math.sin(time * 0.60f + s.phase) * dp(2.5f);
-            float bobY = (float) Math.cos(time * 0.52f + s.phase * 1.2f) * dp(3.5f);
-            float parX = smoothTiltX * dp(s.primary ? 7f : 4.5f);
-            float parY = smoothTiltY * dp(s.primary ? 5f : 3.5f);
+            float bobX = (float) Math.sin(time * 0.60f + s.phase) * dp(2.5f) * m;
+            float bobY = (float) Math.cos(time * 0.52f + s.phase * 1.2f) * dp(3.5f) * m;
+            float parX = tiltEnabled ? smoothTiltX * dp(s.primary ? 7f : 4.5f) : 0f;
+            float parY = tiltEnabled ? smoothTiltY * dp(s.primary ? 5f : 3.5f) : 0f;
 
             float targetX = bobX + parX;
             float targetY = bobY + parY;
@@ -339,28 +394,38 @@ public class HomeMenuView extends View implements Choreographer.FrameCallback {
         float h = getHeight();
         if (w <= 0 || h <= 0) return;
 
+        int accR = (accentColor >> 16) & 0xFF;
+        int accG = (accentColor >> 8) & 0xFF;
+        int accB = accentColor & 0xFF;
+
         // Delicate water ripples
         for (Ripple rp : ripples) {
-            ripplePaint.setColor(Color.argb(Math.round(rp.alpha * 255), 239, 236, 228));
+            ripplePaint.setColor(Color.argb(Math.round(rp.alpha * 255), accR, accG, accB));
             c.drawCircle(rp.x, rp.y, rp.r, ripplePaint);
         }
 
-        // Subtle breathing ambient halo behind the wordmark
         float tx = w * 0.5f + titleOx;
         float ty = titleAnchorY + titleOy;
-        float haloPulse = 0.5f + 0.5f * (float) Math.sin(time * 0.85f);
-        float haloR = dp(128) + dp(12) * haloPulse;
-        haloPaint.setShader(new android.graphics.RadialGradient(
-                tx, ty - dp(10), haloR,
-                new int[]{Color.argb(Math.round((16 + 10 * haloPulse)), 239, 236, 228), 0x00EFECE4},
-                new float[]{0.0f, 1.0f},
-                android.graphics.Shader.TileMode.CLAMP));
-        c.drawCircle(tx, ty - dp(10), haloR, haloPaint);
 
-        // Centered serif wordmark
-        c.drawText("Fluidia", tx, ty, titlePaint);
+        // Subtle breathing ambient halo behind the wordmark
+        if (showHalo) {
+            float haloPulse = 0.5f + 0.5f * (float) Math.sin(time * 0.85f);
+            float haloR = (dp(128) + dp(12) * haloPulse) * wordmarkScale;
+            haloPaint.setShader(new android.graphics.RadialGradient(
+                    tx, ty - dp(10), haloR,
+                    new int[]{Color.argb(Math.round((16 + 10 * haloPulse)), accR, accG, accB), 0x00EFECE4},
+                    new float[]{0.0f, 1.0f},
+                    android.graphics.Shader.TileMode.CLAMP));
+            c.drawCircle(tx, ty - dp(10), haloR, haloPaint);
+        }
+
+        // Centered wordmark
+        titlePaint.setColor(lightTheme ? 0xF01A1B1E : 0xF2EFECE4);
+        c.drawText(homeTitle, tx, ty, titlePaint);
         float lineY = ty + dp(18);
-        c.drawLine(tx - dp(20), lineY, tx + dp(20), lineY, linePaint);
+        linePaint.setColor(Color.argb(66, accR, accG, accB));
+        float lineHalf = dp(20) * Math.max(0.85f, Math.min(1.25f, wordmarkScale));
+        c.drawLine(tx - lineHalf, lineY, tx + lineHalf, lineY, linePaint);
 
         // Floating river-stone menu items
         for (Stone s : stones) {
@@ -374,28 +439,93 @@ public class HomeMenuView extends View implements Choreographer.FrameCallback {
             float rad = hh;
             s.rect.set(-hw, -hh, hw, hh);
 
-            if (s.pressed) {
-                stoneFill.setColor(0x36EFECE4);
-                stoneStroke.setColor(0x70EFECE4);
-            } else if (s.primary) {
-                stoneFill.setColor(0x280E1015);
-                stoneStroke.setColor(0x42EFECE4);
-            } else {
-                stoneFill.setColor(0x1E0E1015);
-                stoneStroke.setColor(0x2AEFECE4);
+            int textColor = s.primary ? 0xF4F2EFE8 : 0xE2EAE7DF;
+            int subColor = 0xA0C7C4BC;
+
+            if (stoneStyle == FluidConfig.STONE_OUTLINE) {
+                stoneFill.setColor(s.pressed ? Color.argb(46, accR, accG, accB) : 0x00000000);
+                stoneStroke.setColor(s.pressed ? Color.argb(145, accR, accG, accB)
+                        : (s.primary ? Color.argb(95, accR, accG, accB) : Color.argb(56, accR, accG, accB)));
+                if (lightTheme) {
+                    textColor = s.primary ? 0xEA1A1B1E : 0xCC1A1B1E;
+                    subColor = 0x994A4A4F;
+                }
+            } else if (stoneStyle == FluidConfig.STONE_MINIMAL) {
+                stoneFill.setColor(s.pressed ? Color.argb(38, accR, accG, accB)
+                        : (s.primary ? (lightTheme ? 0x161A1B1E : 0x160E1015) : 0x00000000));
+                stoneStroke.setColor(s.pressed ? Color.argb(80, accR, accG, accB) : 0x00000000);
+                if (lightTheme) {
+                    textColor = s.primary ? 0xEA1A1B1E : 0xCC1A1B1E;
+                    subColor = 0x994A4A4F;
+                }
+            } else if (stoneStyle == FluidConfig.STONE_FROSTED) {
+                stoneFill.setColor(s.pressed ? Color.argb(72, accR, accG, accB)
+                        : (lightTheme ? (s.primary ? 0xB8F5F1E9 : 0x9AF5F1E9)
+                        : (s.primary ? 0x561B1E26 : 0x421B1E26)));
+                stoneStroke.setColor(s.pressed ? Color.argb(120, accR, accG, accB)
+                        : (s.primary ? Color.argb(78, accR, accG, accB) : (lightTheme ? 0x261A1B1E : 0x34EFECE4)));
+                if (lightTheme) {
+                    textColor = 0xEA1A1B1E;
+                    subColor = 0x994A4A4F;
+                }
+            } else if (stoneStyle == FluidConfig.STONE_SOLID) {
+                int lum = Math.round(0.299f * accR + 0.587f * accG + 0.114f * accB);
+                boolean darkAcc = lum < 140;
+                if (s.primary) {
+                    stoneFill.setColor(s.pressed ? Color.argb(235, accR, accG, accB)
+                            : Color.argb(214, accR, accG, accB));
+                    stoneStroke.setColor(Color.argb(40, 255, 255, 255));
+                    textColor = darkAcc ? 0xF5F4F1EA : 0xF0181A1F;
+                    subColor = darkAcc ? 0xCCE8E4DA : 0xB82B2E36;
+                } else {
+                    stoneFill.setColor(s.pressed ? Color.argb(92, accR, accG, accB)
+                            : (lightTheme ? 0xB8EAE4D9 : 0x9C151820));
+                    stoneStroke.setColor(Color.argb(60, accR, accG, accB));
+                    textColor = lightTheme ? 0xE81A1B1E : 0xE6EFECE4;
+                    subColor = lightTheme ? 0x994A4A4F : 0xA8C7C4BC;
+                }
+            } else if (stoneStyle == FluidConfig.STONE_SOFT) {
+                // Pillowy borderless river pebble with soft translucent tint
+                stoneFill.setColor(s.pressed ? Color.argb(78, accR, accG, accB)
+                        : (s.primary ? Color.argb(38, accR, accG, accB)
+                        : (lightTheme ? 0x221A1B1E : 0x26EFECE4)));
+                stoneStroke.setColor(0x00000000);
+                if (lightTheme) {
+                    textColor = 0xEA1A1B1E;
+                    subColor = 0x994A4A4F;
+                }
+            } else { // STONE_GLASS (default)
+                if (s.pressed) {
+                    stoneFill.setColor(Color.argb(56, accR, accG, accB));
+                    stoneStroke.setColor(Color.argb(118, accR, accG, accB));
+                } else if (s.primary) {
+                    stoneFill.setColor(lightTheme ? 0x38F5F1E9 : 0x280E1015);
+                    stoneStroke.setColor(Color.argb(74, accR, accG, accB));
+                } else {
+                    stoneFill.setColor(lightTheme ? 0x28F5F1E9 : 0x1E0E1015);
+                    stoneStroke.setColor(lightTheme ? 0x261A1B1E : 0x2AEFECE4);
+                }
+                if (lightTheme) {
+                    textColor = 0xEA1A1B1E;
+                    subColor = 0x994A4A4F;
+                }
             }
             c.drawRoundRect(s.rect, rad, rad, stoneFill);
             c.drawRoundRect(s.rect, rad, rad, stoneStroke);
 
-            // Whisper-soft top rim highlight like smooth frosted glass
-            linePaint.setColor(s.pressed ? 0x55EFECE4 : (s.primary ? 0x2AEFECE4 : 0x1AEFECE4));
-            c.drawLine(-hw * 0.42f, -hh + dp(1.2f), hw * 0.42f, -hh + dp(1.2f), linePaint);
-            linePaint.setColor(0x3AEFECE4);
+            // Whisper-soft top rim highlight for glass/frosted styles
+            if (stoneStyle == FluidConfig.STONE_GLASS || stoneStyle == FluidConfig.STONE_FROSTED) {
+                linePaint.setColor(s.pressed ? 0x55EFECE4 : (s.primary ? 0x2AEFECE4 : 0x1AEFECE4));
+                c.drawLine(-hw * 0.42f, -hh + dp(1.2f), hw * 0.42f, -hh + dp(1.2f), linePaint);
+                linePaint.setColor(0x3AEFECE4);
+            }
 
+            boolean drawSub = showSubtitles && s.sub != null;
             stoneText.setTextSize(sp(s.primary ? 17.5f : (s.sub != null ? 15f : 13f)));
-            stoneText.setColor(s.primary ? 0xF4F2EFE8 : 0xE2EAE7DF);
+            stoneText.setColor(textColor);
+            stoneSub.setColor(subColor);
             Paint.FontMetrics fm = stoneText.getFontMetrics();
-            if (s.sub != null) {
+            if (drawSub) {
                 float textY = -dp(5) - (fm.ascent + fm.descent) * 0.5f;
                 c.drawText(s.label, 0, textY, stoneText);
                 c.drawText(s.sub, 0, textY + dp(16), stoneSub);
@@ -420,7 +550,11 @@ public class HomeMenuView extends View implements Choreographer.FrameCallback {
                 downX = lastX = x;
                 downY = lastY = y;
                 draggedStone = hitTestStone(x, y);
-                ripples.add(new Ripple(x, y, dp(draggedStone != null ? 86 : 70)));
+                if (rippleScale > 0.02f) {
+                    ripples.add(new Ripple(x, y,
+                            dp(draggedStone != null ? 86 : 70) * rippleScale,
+                            Math.min(0.65f, 0.38f * rippleScale)));
+                }
                 if (draggedStone != null) {
                     draggedStone.pressed = true;
                     draggedStone.vx = 0f;
@@ -454,8 +588,9 @@ public class HomeMenuView extends View implements Choreographer.FrameCallback {
                 } else {
                     wakeActive = true;
                     wakeX = x; wakeY = y;
-                    if (Math.hypot(dx, dy) > dp(24) && ripples.size() < 8) {
-                        ripples.add(new Ripple(x, y, dp(48)));
+                    if (rippleScale > 0.02f && Math.hypot(dx, dy) > dp(24) && ripples.size() < 8) {
+                        ripples.add(new Ripple(x, y, dp(48) * rippleScale,
+                                Math.min(0.55f, 0.34f * rippleScale)));
                     }
                 }
                 cb.onWaterTouch(x / w, 1f - y / h, dx / w, -dy / h, false);

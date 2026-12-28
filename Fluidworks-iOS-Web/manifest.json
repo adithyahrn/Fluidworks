@@ -1,7 +1,7 @@
 {
-  "name": "Fluidia — Fluid, Particles & Calm Timer",
-  "short_name": "Fluidia",
-  "description": "Interactive touch-sensitive fluid motion, pure particle physics, walls, fireworks, and calm focus timer/stopwatch.",
+  "name": "Fluidworks — Fluid, Particles & Calm Timer",
+  "short_name": "Fluidworks",
+  "description": "Interactive touch-sensitive fluid motion, pure particle physics, waveform music mode, walls, and calm focus timer/stopwatch.",
   "start_url": "./index.html",
   "display": "standalone",
   "orientation": "any",

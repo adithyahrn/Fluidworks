@@ -238,6 +238,233 @@ public class PresetStore {
             list.add(new Preset("Midnight Zen", "Calm focus flow", c, null, false));
         }
 
+        // 13. Matcha Mist (Tea ceremony zen)
+        {
+            FluidConfig c = new FluidConfig();
+            c.bgColor = 0xFF0B110D; c.bgColor2 = 0xFF152019; c.bgGradientEnabled = true;
+            c.fluidColor1 = 0xFF5B8C5A; c.fluidColor2 = 0xFF9EB58F; c.fluidColor3 = 0xFFD9DCCB;
+            c.fluidColorMode = FluidConfig.COLOR_TRI; c.blendMode = FluidConfig.BLEND_SCREEN;
+            c.particleColor = 0xFFE3EAD7; c.particleColorMode = FluidConfig.PCOLOR_OBJECT;
+            c.wallColor = 0xFF6B7F6E; c.particleShape = FluidConfig.PSHAPE_DOT;
+            c.particleCount = 1100; c.particleSize = 2.6f; c.particleGlow = 0.18f; c.particleOpacity = 0.38f;
+            c.brightness = 0.48f; c.fluidOpacity = 0.72f; c.dyeIntensity = 0.40f;
+            c.velocityDissipation = 0.986f; c.dyeDissipation = 0.982f; c.vorticity = 12f;
+            c.diffusion = 0.26f; c.buoyancy = 0.08f; c.turbulence = 0.16f;
+            c.bloomIntensity = 0.08f; c.shadingEnabled = true; c.shadingStrength = 0.45f;
+            list.add(new Preset("Matcha Mist", "Calm botanical tea", c, null, false));
+        }
+
+        // 14. Kyoto Rain (Moody lantern reflection)
+        {
+            FluidConfig c = new FluidConfig();
+            c.bgColor = 0xFF090C11; c.bgColor2 = 0xFF171C24; c.bgGradientEnabled = true;
+            c.fluidColor1 = 0xFF4F6D7A; c.fluidColor2 = 0xFF9E5A51; c.fluidColor3 = 0xFFD6B98C;
+            c.fluidColorMode = FluidConfig.COLOR_TRI; c.blendMode = FluidConfig.BLEND_SCREEN;
+            c.particleColor = 0xFFB8CAD4; c.particleColorMode = FluidConfig.PCOLOR_OBJECT;
+            c.wallColor = 0xFF8C9AA3; c.particleShape = FluidConfig.PSHAPE_STREAK;
+            c.particleCount = 1500; c.particleSize = 3.2f; c.particleGlow = 0.22f; c.particleOpacity = 0.46f;
+            c.particleGravity = 0.26f; c.funRain = true;
+            c.brightness = 0.48f; c.fluidOpacity = 0.78f; c.dyeIntensity = 0.42f;
+            c.velocityDissipation = 0.982f; c.dyeDissipation = 0.974f; c.vorticity = 18f;
+            c.bloomIntensity = 0.14f; c.shadingEnabled = true; c.shadingStrength = 0.75f;
+            list.add(new Preset("Kyoto Rain", "Soft lantern drops", c, null, false));
+        }
+
+        // 15. Washi Ink (Minimalist warm paper sumi-e)
+        {
+            FluidConfig c = new FluidConfig();
+            c.bgColor = 0xFFF0EAE0; c.bgColor2 = 0xFFE3DACB; c.bgGradientEnabled = true;
+            c.fluidColor1 = 0xFF1F2329; c.fluidColor2 = 0xFF4A4742; c.fluidColor3 = 0xFF9D4B3B;
+            c.fluidColorMode = FluidConfig.COLOR_TRI; c.blendMode = FluidConfig.BLEND_NORMAL;
+            c.particleColor = 0xFF2B2E33; c.particleColorMode = FluidConfig.PCOLOR_OBJECT;
+            c.wallColor = 0xFF3F3D39; c.fieldColor = 0xFF1C1C1E;
+            c.particleShape = FluidConfig.PSHAPE_DOT; c.particleCount = 900; c.particleSize = 2.2f;
+            c.particleGlow = 0.0f; c.particleOpacity = 0.34f; c.particleBrightness = 0.70f;
+            c.brightness = 0.85f; c.fluidOpacity = 0.82f; c.dyeIntensity = 0.56f;
+            c.velocityDissipation = 0.976f; c.dyeDissipation = 0.986f; c.vorticity = 14f;
+            c.diffusion = 0.32f; c.buoyancy = -0.05f; c.turbulence = 0.12f;
+            c.bloomIntensity = 0.0f; c.shadingEnabled = true; c.shadingStrength = 0.35f;
+            list.add(new Preset("Washi Ink", "Paper sumi-e", c, null, false));
+        }
+
+        // 16. Moonlit Pond (Silvery slate serenity)
+        {
+            FluidConfig c = new FluidConfig();
+            c.bgColor = 0xFF070A10; c.bgColor2 = 0xFF141C2B; c.bgGradientEnabled = true;
+            c.fluidColor1 = 0xFF6B7F9E; c.fluidColor2 = 0xFF9FB4CC; c.fluidColor3 = 0xFFE6E3D8;
+            c.fluidColorMode = FluidConfig.COLOR_TRI; c.blendMode = FluidConfig.BLEND_SCREEN;
+            c.particleColor = 0xFFEFECE4; c.particleColorMode = FluidConfig.PCOLOR_OBJECT;
+            c.particleShape = FluidConfig.PSHAPE_BUBBLE; c.particleCount = 1200; c.particleSize = 4.0f;
+            c.particleGlow = 0.24f; c.particleOpacity = 0.42f;
+            c.brightness = 0.44f; c.fluidOpacity = 0.72f; c.dyeIntensity = 0.36f;
+            c.velocityDissipation = 0.991f; c.dyeDissipation = 0.978f; c.vorticity = 13f;
+            c.turbulence = 0.18f; c.bloomIntensity = 0.16f;
+            c.shadingEnabled = true; c.shadingStrength = 0.80f;
+            c.autoMotion = true; c.autoMotionIntensity = 0.28f; c.autoMotionSpeed = 0.35f;
+            list.add(new Preset("Moonlit Pond", "Quiet silver water", c, null, false));
+        }
+
+        // 17. Terracotta Dusk (Desert sunset clay)
+        {
+            FluidConfig c = new FluidConfig();
+            c.bgColor = 0xFF140B0A; c.bgColor2 = 0xFF281612; c.bgGradientEnabled = true;
+            c.fluidColor1 = 0xFFC26A54; c.fluidColor2 = 0xFFD99B66; c.fluidColor3 = 0xFF7D5A68;
+            c.fluidColorMode = FluidConfig.COLOR_TRI; c.blendMode = FluidConfig.BLEND_SCREEN;
+            c.particleColor = 0xFFF2D4B6; c.particleColorMode = FluidConfig.PCOLOR_OBJECT;
+            c.wallColor = 0xFFC78F7D; c.particleShape = FluidConfig.PSHAPE_DOT;
+            c.particleCount = 1400; c.particleSize = 3.0f; c.particleGlow = 0.28f; c.particleOpacity = 0.48f;
+            c.brightness = 0.56f; c.fluidOpacity = 0.84f; c.dyeIntensity = 0.48f;
+            c.velocityDissipation = 0.978f; c.dyeDissipation = 0.976f; c.vorticity = 20f;
+            c.buoyancy = 0.24f; c.turbulence = 0.24f; c.bloomIntensity = 0.18f;
+            c.shadingEnabled = true; c.shadingStrength = 0.85f;
+            list.add(new Preset("Terracotta Dusk", "Warm desert clay", c, null, false));
+        }
+
+        // 18. Amber Honey (Thick liquid silk)
+        {
+            FluidConfig c = new FluidConfig();
+            c.bgColor = 0xFF0E0803; c.bgColor2 = 0xFF231405; c.bgGradientEnabled = true;
+            c.fluidColor1 = 0xFFCC7A12; c.fluidColor2 = 0xFFF0B43C; c.fluidColor3 = 0xFF8C4A08;
+            c.fluidColorMode = FluidConfig.COLOR_TRI; c.blendMode = FluidConfig.BLEND_ADDITIVE;
+            c.particleColor = 0xFFFBE09B; c.particleColorMode = FluidConfig.PCOLOR_OBJECT;
+            c.particleShape = FluidConfig.PSHAPE_BUBBLE; c.particleCount = 1000; c.particleSize = 4.6f;
+            c.particleGlow = 0.30f; c.particleOpacity = 0.46f;
+            c.brightness = 0.50f; c.fluidOpacity = 0.86f; c.dyeIntensity = 0.50f;
+            c.velocityDissipation = 0.942f; c.dyeDissipation = 0.985f; c.vorticity = 10f;
+            c.diffusion = 0.18f; c.gravityY = -0.14f; c.buoyancy = -0.12f; c.turbulence = 0.14f;
+            c.bloomIntensity = 0.20f; c.shadingEnabled = true; c.shadingStrength = 1.45f;
+            c.edgeContrast = 1.32f; c.brushRadius = 0.012f;
+            list.add(new Preset("Amber Honey", "Slow golden syrup", c, null, false));
+        }
+
+        // 19. Saffron Silk (Luminous spice drift)
+        {
+            FluidConfig c = new FluidConfig();
+            c.bgColor = 0xFF12060B; c.bgColor2 = 0xFF2A0C16; c.bgGradientEnabled = true;
+            c.fluidColor1 = 0xFFEA580C; c.fluidColor2 = 0xFFE11D48; c.fluidColor3 = 0xFFFACC15;
+            c.fluidColorMode = FluidConfig.COLOR_TRI; c.blendMode = FluidConfig.BLEND_ADDITIVE;
+            c.particleColor = 0xFFFDE68A; c.particleColorMode = FluidConfig.PCOLOR_FLUID;
+            c.particleShape = FluidConfig.PSHAPE_STREAK; c.particleCount = 1800; c.particleSize = 3.2f;
+            c.particleGlow = 0.36f; c.particleOpacity = 0.54f;
+            c.brightness = 0.52f; c.fluidOpacity = 0.86f; c.dyeIntensity = 0.48f;
+            c.velocityDissipation = 0.986f; c.dyeDissipation = 0.972f; c.vorticity = 34f;
+            c.turbulence = 0.30f; c.bloomIntensity = 0.28f;
+            c.shadingEnabled = true; c.shadingStrength = 0.65f;
+            list.add(new Preset("Saffron Silk", "Crimson marigold", c, null, false));
+        }
+
+        // 20. Ember & Ash (Smoldering hearth)
+        {
+            FluidConfig c = new FluidConfig();
+            c.bgColor = 0xFF0A0807; c.bgColor2 = 0xFF19120E; c.bgGradientEnabled = true;
+            c.fluidColor1 = 0xFF78716C; c.fluidColor2 = 0xFFDC4C18; c.fluidColor3 = 0xFFF59E0B;
+            c.fluidColorMode = FluidConfig.COLOR_SPEED; c.blendMode = FluidConfig.BLEND_SCREEN;
+            c.particleColor = 0xFFFB923C; c.particleColorMode = FluidConfig.PCOLOR_VELOCITY;
+            c.particleShape = FluidConfig.PSHAPE_DIAMOND; c.particleCount = 1900; c.particleSize = 2.8f;
+            c.particleGlow = 0.44f; c.particleOpacity = 0.58f; c.particleGravity = -0.22f;
+            c.brightness = 0.48f; c.fluidOpacity = 0.80f; c.dyeIntensity = 0.42f;
+            c.velocityDissipation = 0.974f; c.dyeDissipation = 0.964f; c.vorticity = 30f;
+            c.buoyancy = 0.88f; c.turbulence = 0.52f; c.bloomIntensity = 0.26f;
+            c.shadingEnabled = false;
+            list.add(new Preset("Ember & Ash", "Rising hearth sparks", c, null, false));
+        }
+
+        // 21. Arctic Drift (Glacial frost blue)
+        {
+            FluidConfig c = new FluidConfig();
+            c.bgColor = 0xFF060E14; c.bgColor2 = 0xFF102430; c.bgGradientEnabled = true;
+            c.fluidColor1 = 0xFF7DD3FC; c.fluidColor2 = 0xFFBAE6FD; c.fluidColor3 = 0xFF38BDF8;
+            c.fluidColorMode = FluidConfig.COLOR_TRI; c.blendMode = FluidConfig.BLEND_SCREEN;
+            c.particleColor = 0xFFF0F9FF; c.particleColorMode = FluidConfig.PCOLOR_OBJECT;
+            c.particleShape = FluidConfig.PSHAPE_DIAMOND; c.particleCount = 1800; c.particleSize = 3.0f;
+            c.particleGlow = 0.30f; c.particleOpacity = 0.50f;
+            c.brightness = 0.50f; c.fluidOpacity = 0.78f; c.dyeIntensity = 0.40f;
+            c.velocityDissipation = 0.988f; c.dyeDissipation = 0.976f; c.vorticity = 20f;
+            c.buoyancy = -0.06f; c.turbulence = 0.26f; c.bloomIntensity = 0.20f;
+            c.shadingEnabled = true; c.shadingStrength = 0.90f;
+            list.add(new Preset("Arctic Drift", "Glacial crystal", c, null, false));
+        }
+
+        // 22. Emerald Canopy (Sunlight through moss)
+        {
+            FluidConfig c = new FluidConfig();
+            c.bgColor = 0xFF030B08; c.bgColor2 = 0xFF092118; c.bgGradientEnabled = true;
+            c.fluidColor1 = 0xFF059669; c.fluidColor2 = 0xFF34D399; c.fluidColor3 = 0xFFBEF264;
+            c.fluidColorMode = FluidConfig.COLOR_TRI; c.blendMode = FluidConfig.BLEND_ADDITIVE;
+            c.particleColor = 0xFFECFCCB; c.particleColorMode = FluidConfig.PCOLOR_OBJECT;
+            c.particleShape = FluidConfig.PSHAPE_DOT; c.particleCount = 1600; c.particleSize = 3.0f;
+            c.particleGlow = 0.34f; c.particleOpacity = 0.48f;
+            c.brightness = 0.48f; c.fluidOpacity = 0.80f; c.dyeIntensity = 0.44f;
+            c.velocityDissipation = 0.985f; c.dyeDissipation = 0.972f; c.vorticity = 22f;
+            c.buoyancy = 0.30f; c.turbulence = 0.28f; c.bloomIntensity = 0.20f;
+            c.shadingEnabled = true; c.shadingStrength = 0.72f;
+            list.add(new Preset("Emerald Canopy", "Forest sunbeams", c, null, false));
+        }
+
+        // 23. Nebula Veil (Deep space orchid & teal)
+        {
+            FluidConfig c = new FluidConfig();
+            c.bgColor = 0xFF05020C; c.bgColor2 = 0xFF140928; c.bgGradientEnabled = true;
+            c.fluidColor1 = 0xFF6366F1; c.fluidColor2 = 0xFFD946EF; c.fluidColor3 = 0xFF2DD4BF;
+            c.fluidColorMode = FluidConfig.COLOR_TRI; c.blendMode = FluidConfig.BLEND_ADDITIVE;
+            c.particleColor = 0xFFE9D5FF; c.particleColorMode = FluidConfig.PCOLOR_FLUID;
+            c.particleShape = FluidConfig.PSHAPE_STAR; c.particleCount = 2400; c.particleSize = 3.4f;
+            c.particleGlow = 0.42f; c.particleOpacity = 0.56f;
+            c.brightness = 0.50f; c.fluidOpacity = 0.86f; c.dyeIntensity = 0.46f;
+            c.velocityDissipation = 0.990f; c.dyeDissipation = 0.974f; c.vorticity = 26f;
+            c.turbulence = 0.36f; c.turbulenceScale = 1.9f; c.bloomIntensity = 0.32f;
+            c.shadingEnabled = false;
+            list.add(new Preset("Nebula Veil", "Deep space dust", c, null, false));
+        }
+
+        // 24. Firefly Meadow (Pure Particles — warm drifting fireflies)
+        {
+            FluidConfig c = new FluidConfig();
+            c.simMode = FluidConfig.SIM_PARTICLES_ONLY;
+            c.bgColor = 0xFF040806; c.bgColor2 = 0xFF0C1810; c.bgGradientEnabled = true;
+            c.fluidColor1 = 0xFF84CC16; c.fluidColor2 = 0xFFFACC15; c.fluidColor3 = 0xFF34D399;
+            c.particleColor = 0xFFFEF08A; c.particleColorMode = FluidConfig.PCOLOR_OBJECT;
+            c.particleShape = FluidConfig.PSHAPE_DOT;
+            c.particleCount = 1400; c.particleSize = 4.6f; c.particleGlow = 0.72f;
+            c.particleOpacity = 0.76f; c.particleBrightness = 0.82f; c.particleTrail = 0.48f;
+            c.particleBounce = 0.68f; c.particleDrag = 0.985f; c.particleTouchForce = 3.6f;
+            c.particleGravity = -0.05f;
+            c.bloomIntensity = 0.10f; c.autoMotion = false;
+            list.add(new Preset("Firefly Meadow", "Pure warm glow", c, null, false));
+        }
+
+        // 25. Snowglobe (Pure Particles — soft falling winter flakes)
+        {
+            FluidConfig c = new FluidConfig();
+            c.simMode = FluidConfig.SIM_PARTICLES_ONLY;
+            c.bgColor = 0xFF0A1220; c.bgColor2 = 0xFF1A2A40; c.bgGradientEnabled = true;
+            c.fluidColor1 = 0xFFCBD5E1; c.fluidColor2 = 0xFFE2E8F0; c.fluidColor3 = 0xFF93C5FD;
+            c.particleColor = 0xFFF8FAFC; c.particleColorMode = FluidConfig.PCOLOR_OBJECT;
+            c.particleShape = FluidConfig.PSHAPE_DOT;
+            c.particleCount = 2200; c.particleSize = 3.4f; c.particleGlow = 0.36f;
+            c.particleOpacity = 0.72f; c.particleBrightness = 0.78f; c.particleTrail = 0.30f;
+            c.particleBounce = 0.32f; c.particleDrag = 0.972f; c.particleTouchForce = 5.2f;
+            c.particleGravity = 0.24f; c.funRain = true;
+            c.bloomIntensity = 0.08f; c.autoMotion = false;
+            list.add(new Preset("Snowglobe", "Pure drifting snow", c, null, false));
+        }
+
+        // 26. Origami Confetti (Pure Particles — buoyant triangular shards)
+        {
+            FluidConfig c = new FluidConfig();
+            c.simMode = FluidConfig.SIM_PARTICLES_ONLY;
+            c.bgColor = 0xFF0E0D12; c.bgColor2 = 0xFF1B1922; c.bgGradientEnabled = true;
+            c.fluidColor1 = 0xFFD8A29A; c.fluidColor2 = 0xFF8BA7B5; c.fluidColor3 = 0xFFC9B6A2;
+            c.particleColor = 0xFFE8E4DA; c.particleColorMode = FluidConfig.PCOLOR_FLUID;
+            c.particleShape = FluidConfig.PSHAPE_TRIANGLE;
+            c.particleCount = 1900; c.particleSize = 5.0f; c.particleGlow = 0.14f;
+            c.particleOpacity = 0.80f; c.particleBrightness = 0.85f; c.particleTrail = 0.18f;
+            c.particleBounce = 0.82f; c.particleDrag = 0.968f; c.particleTouchForce = 6.8f;
+            c.funFireworks = true;
+            c.bloomIntensity = 0.0f; c.autoMotion = false;
+            list.add(new Preset("Origami Shards", "Pure tactile shapes", c, null, false));
+        }
+
         return list;
     }
 

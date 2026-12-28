@@ -68,6 +68,8 @@ public class MainActivity extends Activity implements SensorEventListener, Contr
     private LinearLayout bottomBar;
     private LinearLayout objectInspector;
     private LinearLayout modeStrip;
+    private HorizontalScrollView modeStripScroll;
+    private TextView tuneBtn;
     private TextView fpsBadge;
     private TextView modeTitle;
     private TextView zenRestoreDot;
@@ -116,9 +118,15 @@ public class MainActivity extends Activity implements SensorEventListener, Contr
             accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
         }
 
-        audioReactor = new AudioReactor((bass, mid, treble, energy, beat) -> {
-            if (renderer != null) renderer.setAudioLevels(bass, mid, treble, energy, beat);
+        audioReactor = new AudioReactor(this, (bass, mid, treble, energy, beat) -> {
+            if (renderer != null) {
+                renderer.setAudioLevels(bass, mid, treble, energy, beat);
+                renderer.setAudioWaveformFromReactor(audioReactor);
+            }
         });
+        audioReactor.setSourceListener(status -> runOnUiThread(() -> {
+            if (controlPanel != null) controlPanel.setAudioStatus(status);
+        }));
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
@@ -209,6 +217,8 @@ public class MainActivity extends Activity implements SensorEventListener, Contr
             @Override public void onBackdropSelected(String presetName) { applyAmbientPreset(presetName, true); }
             @Override public void onTimerPulse() { renderer.triggerBurst(2); }
         });
+        timerOverlay.setOnStyleChanged(() -> PresetStore.saveActiveState(this, config, fields));
+        timerOverlay.applyStyle(config);
         timerOverlay.setVisibility(View.GONE);
         root.addView(timerOverlay, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -247,7 +257,7 @@ public class MainActivity extends Activity implements SensorEventListener, Contr
             }
             @Override public void onOpenQuickSettings() {
                 showScreen(SCREEN_STUDIO);
-                controlPanel.setActiveTab(ControlPanelView.TAB_OPACITY);
+                controlPanel.setActiveTab(ControlPanelView.TAB_STYLE);
                 togglePanel(true);
             }
             @Override public void onWaterTouch(float nx, float ny, float dx, float dy, boolean isDown) {
@@ -308,6 +318,7 @@ public class MainActivity extends Activity implements SensorEventListener, Contr
 
         setContentView(root);
         applyImmersive();
+        applyAppearance();
         showScreen(SCREEN_HOME);
     }
 
@@ -330,18 +341,22 @@ public class MainActivity extends Activity implements SensorEventListener, Contr
         renderer.clearParticleTouch();
 
         if (screen == SCREEN_HOME) {
+            homeMenu.applyStyle(config);
             homeMenu.setVisibility(View.VISIBLE);
             homeMenu.start();
             timerOverlay.setVisibility(View.GONE);
             timerOverlay.stop();
             topBar.setVisibility(View.GONE);
             bottomBar.setVisibility(View.GONE);
-            applyAmbientPreset("Midnight Zen", true);
+            String homeBd = (config.homeBackdropPreset != null && !config.homeBackdropPreset.isEmpty())
+                    ? config.homeBackdropPreset : "Midnight Zen";
+            applyAmbientPreset(homeBd, true);
         } else if (screen == SCREEN_TIMER) {
             homeMenu.stop();
             homeMenu.setVisibility(View.GONE);
             topBar.setVisibility(View.GONE);
             bottomBar.setVisibility(View.GONE);
+            timerOverlay.applyStyle(config);
             timerOverlay.setVisibility(View.VISIBLE);
             timerOverlay.startLoop();
         } else {
@@ -382,7 +397,7 @@ public class MainActivity extends Activity implements SensorEventListener, Contr
         if (modeTitle == null) return;
         if (config.simMode == FluidConfig.SIM_PARTICLES_ONLY) modeTitle.setText("Particles");
         else if (config.simMode == FluidConfig.SIM_FLUID_ONLY) modeTitle.setText("Fluid");
-        else modeTitle.setText("Fluidia");
+        else modeTitle.setText("Fluidworks");
     }
 
     private LinearLayout buildTopBar() {
@@ -402,7 +417,7 @@ public class MainActivity extends Activity implements SensorEventListener, Contr
         brand.setOrientation(LinearLayout.VERTICAL);
         brand.setPadding(dp(8), 0, 0, 0);
         modeTitle = new TextView(this);
-        modeTitle.setText("Fluidia");
+        modeTitle.setText("Fluidworks");
         modeTitle.setTypeface(android.graphics.Typeface.create(android.graphics.Typeface.SERIF, android.graphics.Typeface.NORMAL));
         modeTitle.setTextColor(0xFFF3F0E8);
         modeTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
@@ -526,29 +541,29 @@ public class MainActivity extends Activity implements SensorEventListener, Contr
         bg.setStroke(dp(1), 0x22EFECE4);
         bar.setBackground(bg);
 
-        HorizontalScrollView scroll = new HorizontalScrollView(this);
-        scroll.setHorizontalScrollBarEnabled(false);
+        modeStripScroll = new HorizontalScrollView(this);
+        modeStripScroll.setHorizontalScrollBarEnabled(false);
         modeStrip = new LinearLayout(this);
         modeStrip.setOrientation(LinearLayout.HORIZONTAL);
-        scroll.addView(modeStrip);
+        modeStripScroll.addView(modeStrip);
         rebuildModeStrip();
-        bar.addView(scroll, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        bar.addView(modeStripScroll, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView ctrlBtn = new TextView(this);
-        ctrlBtn.setText("Tune");
-        ctrlBtn.setTextColor(0xFF141518);
-        ctrlBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        ctrlBtn.getPaint().setFakeBoldText(true);
-        ctrlBtn.setPadding(dp(16), dp(9), dp(16), dp(9));
+        tuneBtn = new TextView(this);
+        tuneBtn.setText("Tune");
+        tuneBtn.setTextColor(config.getAccentFgColor());
+        tuneBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        tuneBtn.getPaint().setFakeBoldText(true);
+        tuneBtn.setPadding(dp(16), dp(9), dp(16), dp(9));
         GradientDrawable cbBg = new GradientDrawable();
-        cbBg.setColor(0xFFE8E4DA);
-        cbBg.setCornerRadius(dp(18));
-        ctrlBtn.setBackground(cbBg);
+        cbBg.setColor(config.uiAccentColor);
+        cbBg.setCornerRadius(dp(18) * config.getCornerScale());
+        tuneBtn.setBackground(cbBg);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         clp.leftMargin = dp(8);
-        ctrlBtn.setOnClickListener(v -> { Haptics.soft(v); togglePanel(true); });
-        bar.addView(ctrlBtn, clp);
+        tuneBtn.setOnClickListener(v -> { Haptics.soft(v); togglePanel(true); });
+        bar.addView(tuneBtn, clp);
         return bar;
     }
 
@@ -556,18 +571,19 @@ public class MainActivity extends Activity implements SensorEventListener, Contr
         if (modeStrip == null) return;
         modeStrip.removeAllViews();
         String[] labels = {"Swirl", "Dye", "Pull", "Push", "Spin", "Wall", "Erase", "Place"};
+        float cr = dp(15) * config.getCornerScale();
         for (int i = 0; i < labels.length; i++) {
             final int mode = i;
             boolean sel = (config.touchMode == mode);
             TextView tv = new TextView(this);
             tv.setText(labels[i]);
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-            tv.setTextColor(sel ? 0xFF141518 : 0xFFCFCBC2);
+            tv.setTextColor(sel ? config.getAccentFgColor() : config.getUiMutedColor());
             tv.getPaint().setFakeBoldText(sel);
             tv.setPadding(dp(10), dp(7), dp(10), dp(7));
             GradientDrawable gd = new GradientDrawable();
-            gd.setColor(sel ? 0xFFE8E4DA : 0x16EFECE4);
-            gd.setCornerRadius(dp(15));
+            gd.setColor(sel ? config.uiAccentColor : config.getUiChipIdleBg());
+            gd.setCornerRadius(cr);
             tv.setBackground(gd);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -581,6 +597,62 @@ public class MainActivity extends Activity implements SensorEventListener, Contr
             });
             modeStrip.addView(tv, lp);
         }
+    }
+
+    private void applyAppearance() {
+        if (config.keepScreenOn) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+
+        int base = config.getUiSurfaceRgb();
+        int br = (base >> 16) & 0xFF, bg = (base >> 8) & 0xFF, bb = base & 0xFF;
+        float cs = config.getCornerScale();
+
+        if (topBar != null && topBar.getBackground() instanceof GradientDrawable) {
+            GradientDrawable tb = (GradientDrawable) topBar.getBackground();
+            tb.setColor(Color.argb(148, br, bg, bb));
+            tb.setCornerRadius(dp(22) * cs);
+            tb.setStroke(dp(1), config.getUiStrokeColor());
+        }
+        if (bottomBar != null && bottomBar.getBackground() instanceof GradientDrawable) {
+            GradientDrawable bbg = (GradientDrawable) bottomBar.getBackground();
+            bbg.setColor(Color.argb(156, br, bg, bb));
+            bbg.setCornerRadius(dp(26) * cs);
+            bbg.setStroke(dp(1), config.getUiStrokeColor());
+        }
+        if (modeTitle != null) {
+            modeTitle.setTypeface(config.getDisplayTypeface());
+            modeTitle.setTextColor(config.getUiInkColor());
+        }
+        if (fpsBadge != null) {
+            fpsBadge.setVisibility(config.showFps ? View.VISIBLE : View.GONE);
+            fpsBadge.setTextColor(config.getUiMutedColor());
+        }
+        if (modeStripScroll != null) {
+            modeStripScroll.setVisibility(config.showModeStrip ? View.VISIBLE : View.GONE);
+        }
+        if (tuneBtn != null && tuneBtn.getBackground() instanceof GradientDrawable) {
+            GradientDrawable cbBg = (GradientDrawable) tuneBtn.getBackground();
+            cbBg.setColor(config.uiAccentColor);
+            cbBg.setCornerRadius(dp(18) * cs);
+            tuneBtn.setTextColor(config.getAccentFgColor());
+        }
+        if (controlPanel != null) {
+            int screenH = getResources().getDisplayMetrics().heightPixels;
+            int pct = Math.max(42, Math.min(78, config.panelHeightPct));
+            int targetH = Math.max(dp(300), Math.round(screenH * (pct / 100f)));
+            FrameLayout.LayoutParams cpLp = (FrameLayout.LayoutParams) controlPanel.getLayoutParams();
+            if (cpLp != null && cpLp.height != targetH) {
+                cpLp.height = targetH;
+                controlPanel.setLayoutParams(cpLp);
+            }
+            controlPanel.applyUiOpacity();
+        }
+        if (homeMenu != null) homeMenu.applyStyle(config);
+        if (timerOverlay != null) timerOverlay.applyStyle(config);
+        rebuildModeStrip();
     }
 
     private void togglePanel(boolean open) {
@@ -886,6 +958,7 @@ public class MainActivity extends Activity implements SensorEventListener, Contr
     @Override
     public void onApplyPreset(PresetStore.Preset preset) {
         FluidConfig nc = preset.config.copy();
+        nc.copyPersonalPreferencesFrom(config);
         nc.paused = false;
         config = nc;
         Haptics.enabled = config.hapticsEnabled;
@@ -905,12 +978,13 @@ public class MainActivity extends Activity implements SensorEventListener, Contr
         controlPanel = new ControlPanelView(this, config, fields, this);
         controlPanel.setScrimView(panelScrim);
         controlPanel.setBottomInset(lastBottomInsetPx);
+        controlPanel.setAudioStatus(config.audioEnabled ? audioReactor.getActiveSourceLabel() : "Off");
         controlPanel.setVisibility(panelOpen ? View.VISIBLE : View.GONE);
         root.addView(controlPanel, idx, lp);
 
         PresetStore.saveActiveState(this, config, fields);
         updateModeTitle();
-        rebuildModeStrip();
+        applyAppearance();
         renderer.triggerBurst(config.renderFluid() ? 3 : 1);
         Toast.makeText(this, "Preset: " + preset.name, Toast.LENGTH_SHORT).show();
     }
@@ -1000,23 +1074,65 @@ public class MainActivity extends Activity implements SensorEventListener, Contr
         Toast.makeText(this, "Added 2 Emitters + Black Hole!", Toast.LENGTH_SHORT).show();
     }
 
+    @Override public void onApplyObjectFormation(int kind) {
+        fields.clear();
+        String msg = "Object formation applied";
+        if (kind == 1) {
+            // Orbit: central attractor with 3 tangential emitters
+            fields.add(new FieldObject(nextFieldId++, FieldObject.TYPE_ATTRACTOR, 0.50f, 0.50f, 0f, 1.35f, 0.14f, config.fluidColor1));
+            for (int i = 0; i < 3; i++) {
+                float a = (float) (i * Math.PI * 2.0 / 3.0);
+                float x = 0.50f + (float) Math.cos(a) * 0.27f;
+                float y = 0.50f + (float) Math.sin(a) * 0.22f;
+                int col = i == 0 ? config.fluidColor1 : (i == 1 ? config.fluidColor2 : config.fluidColor3);
+                fields.add(new FieldObject(nextFieldId++, FieldObject.TYPE_EMITTER, x, y, a + (float) (Math.PI * 0.5), 1.3f, 0.07f, col));
+            }
+            msg = "Orbit formation ready";
+        } else if (kind == 2) {
+            // Fountain: upward base emitters flanking a gentle vortex crown
+            fields.add(new FieldObject(nextFieldId++, FieldObject.TYPE_EMITTER, 0.34f, 0.18f, 1.48f, 1.65f, 0.07f, config.fluidColor1));
+            fields.add(new FieldObject(nextFieldId++, FieldObject.TYPE_EMITTER, 0.50f, 0.15f, 1.57f, 1.80f, 0.08f, config.fluidColor2));
+            fields.add(new FieldObject(nextFieldId++, FieldObject.TYPE_EMITTER, 0.66f, 0.18f, 1.66f, 1.65f, 0.07f, config.fluidColor3));
+            fields.add(new FieldObject(nextFieldId++, FieldObject.TYPE_VORTEX_CCW, 0.24f, 0.64f, 0f, 1.0f, 0.13f, config.fluidColor1));
+            fields.add(new FieldObject(nextFieldId++, FieldObject.TYPE_VORTEX_CW, 0.76f, 0.64f, 0f, 1.0f, 0.13f, config.fluidColor3));
+            msg = "Fountain formation ready";
+        } else if (kind == 3) {
+            // Spiral: twin counter-vortices around a soft repulsor core with two fans
+            fields.add(new FieldObject(nextFieldId++, FieldObject.TYPE_REPULSOR, 0.50f, 0.50f, 0f, 1.05f, 0.10f, config.fluidColor2));
+            fields.add(new FieldObject(nextFieldId++, FieldObject.TYPE_VORTEX_CW, 0.34f, 0.60f, 0f, 1.45f, 0.14f, config.fluidColor1));
+            fields.add(new FieldObject(nextFieldId++, FieldObject.TYPE_VORTEX_CW, 0.66f, 0.40f, 0f, 1.45f, 0.14f, config.fluidColor3));
+            fields.add(new FieldObject(nextFieldId++, FieldObject.TYPE_EMITTER, 0.18f, 0.50f, 0.35f, 1.25f, 0.07f, config.fluidColor1));
+            fields.add(new FieldObject(nextFieldId++, FieldObject.TYPE_EMITTER, 0.82f, 0.50f, -2.79f, 1.25f, 0.07f, config.fluidColor3));
+            msg = "Spiral formation ready";
+        }
+        config.showFieldIcons = true;
+        selectField(-1);
+        renderer.setFields(fields);
+        onConfigChanged();
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+    }
+
     @Override public void onAudioToggleRequested(boolean enable) {
         if (enable) {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
                 return;
             }
-            if (audioReactor.start()) {
+            if (audioReactor.start(config.audioSource)) {
                 config.audioEnabled = true;
                 onConfigChanged();
-                Toast.makeText(this, "Mic reactive mode ON", Toast.LENGTH_SHORT).show();
+                String src = audioReactor.getActiveSourceLabel();
+                controlPanel.setAudioStatus(src);
+                Toast.makeText(this, "Music-reactive: " + src, Toast.LENGTH_SHORT).show();
             } else {
                 config.audioEnabled = false;
-                Toast.makeText(this, "Microphone unavailable", Toast.LENGTH_SHORT).show();
+                controlPanel.setAudioStatus(audioReactor.getActiveSourceLabel());
+                Toast.makeText(this, "Audio capture unavailable: " + audioReactor.getActiveSourceLabel(), Toast.LENGTH_SHORT).show();
             }
         } else {
             config.audioEnabled = false;
             audioReactor.stop();
+            controlPanel.setAudioStatus("Off");
             onConfigChanged();
         }
         controlPanel.refresh();
@@ -1043,11 +1159,90 @@ public class MainActivity extends Activity implements SensorEventListener, Contr
         selectField(-1);
         renderer.setFields(fields);
         renderer.clearWalls();
+        FluidConfig fresh = new FluidConfig();
+        config.copyPersonalPreferencesFrom(fresh);
         onApplyPreset(PresetStore.getBuiltInPresets().get(0));
     }
 
     @Override public void onClosePanel() {
         togglePanel(false);
+    }
+
+    @Override public void onAppearanceChanged() {
+        applyAppearance();
+        PresetStore.saveActiveState(this, config, fields);
+    }
+
+    @Override public void onRandomizePalette() {
+        float baseHue = (float) (Math.random() * 360.0);
+        boolean calm = Math.random() < 0.65;
+        float bgSat = calm ? 0.25f : 0.40f;
+        float bgVal = calm ? 0.05f : 0.07f;
+        config.bgColor = Color.HSVToColor(new float[]{baseHue, bgSat, bgVal});
+        config.bgColor2 = Color.HSVToColor(new float[]{(baseHue + 28f) % 360f, bgSat + 0.1f, bgVal + 0.08f});
+        config.bgGradientEnabled = true;
+        float sat = calm ? 0.42f + (float) Math.random() * 0.24f : 0.72f + (float) Math.random() * 0.22f;
+        float val = calm ? 0.76f + (float) Math.random() * 0.16f : 0.88f + (float) Math.random() * 0.12f;
+        float spread = calm ? 36f + (float) Math.random() * 44f : 70f + (float) Math.random() * 65f;
+        config.fluidColor1 = Color.HSVToColor(new float[]{baseHue, sat, val});
+        config.fluidColor2 = Color.HSVToColor(new float[]{(baseHue + spread) % 360f, sat, val});
+        config.fluidColor3 = Color.HSVToColor(new float[]{(baseHue + spread * 2f) % 360f, Math.max(0.28f, sat - 0.08f), val});
+        config.particleColor = Color.HSVToColor(new float[]{(baseHue + spread * 0.5f) % 360f, sat * 0.55f, 0.94f});
+        config.wallColor = Color.HSVToColor(new float[]{(baseHue + 18f) % 360f, sat * 0.35f, 0.82f});
+        onConfigChanged();
+        renderer.triggerBurst(config.renderFluid() ? 2 : 1);
+        Toast.makeText(this, calm ? "New calm palette" : "New vivid palette", Toast.LENGTH_SHORT).show();
+    }
+
+    @Override public void onExportPreset() {
+        try {
+            String json = config.toJson().toString();
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Fluidworks Preset", json));
+                Toast.makeText(this, "Preset JSON copied to clipboard", Toast.LENGTH_SHORT).show();
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "Export failed", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override public void onImportPreset() {
+        EditText input = new EditText(this);
+        input.setHint("Paste Fluidworks preset JSON here");
+        input.setTextColor(0xFFEFECE4);
+        input.setHintTextColor(0xFF8E8C85);
+        input.setMinLines(3);
+        input.setMaxLines(6);
+        try {
+            android.content.ClipboardManager cm =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm != null && cm.hasPrimaryClip() && cm.getPrimaryClip() != null && cm.getPrimaryClip().getItemCount() > 0) {
+                CharSequence txt = cm.getPrimaryClip().getItemAt(0).getText();
+                if (txt != null && txt.toString().trim().startsWith("{")) {
+                    input.setText(txt.toString().trim());
+                }
+            }
+        } catch (Exception ignored) {}
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setPadding(dp(16), dp(8), dp(16), dp(4));
+        wrap.addView(input, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Import Preset JSON")
+                .setView(wrap)
+                .setPositiveButton("Apply", (d, w) -> {
+                    try {
+                        org.json.JSONObject obj = new org.json.JSONObject(input.getText().toString().trim());
+                        FluidConfig imported = FluidConfig.fromJson(obj);
+                        onApplyPreset(new PresetStore.Preset("Imported", "Custom JSON", imported, null, false));
+                    } catch (Exception ex) {
+                        Toast.makeText(this, "Invalid preset JSON", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     // ---- Screenshot ----
@@ -1066,14 +1261,14 @@ public class MainActivity extends Activity implements SensorEventListener, Contr
     }
 
     private void saveBitmapToGallery(Bitmap bmp) {
-        String name = "Fluidia_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".png";
+        String name = "Fluidworks_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".png";
         try {
             ContentResolver cr = getContentResolver();
             ContentValues cv = new ContentValues();
             cv.put(MediaStore.Images.Media.DISPLAY_NAME, name);
             cv.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                cv.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Fluidia");
+                cv.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Fluidworks");
                 cv.put(MediaStore.Images.Media.IS_PENDING, 1);
             }
             Uri uri = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
@@ -1086,7 +1281,7 @@ public class MainActivity extends Activity implements SensorEventListener, Contr
                     cv.put(MediaStore.Images.Media.IS_PENDING, 0);
                     cr.update(uri, cv, null, null);
                 }
-                Toast.makeText(this, "Saved to Pictures/Fluidia/" + name, Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Saved to Pictures/Fluidworks/" + name, Toast.LENGTH_SHORT).show();
             }
         } catch (Exception e) {
             Toast.makeText(this, "Could not save: " + e.getMessage(), Toast.LENGTH_SHORT).show();
@@ -1100,12 +1295,14 @@ public class MainActivity extends Activity implements SensorEventListener, Contr
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_AUDIO) {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                config.audioEnabled = audioReactor.start();
+                config.audioEnabled = audioReactor.start(config.audioSource);
+                controlPanel.setAudioStatus(audioReactor.getActiveSourceLabel());
                 onConfigChanged();
-                Toast.makeText(this, "Mic reactive mode ON", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Music-reactive: " + audioReactor.getActiveSourceLabel(), Toast.LENGTH_SHORT).show();
             } else {
                 config.audioEnabled = false;
-                Toast.makeText(this, "Mic permission denied", Toast.LENGTH_SHORT).show();
+                controlPanel.setAudioStatus("Permission denied");
+                Toast.makeText(this, "Audio permission denied", Toast.LENGTH_SHORT).show();
             }
             controlPanel.refresh();
         } else if (requestCode == REQ_STORAGE && pendingScreenshot != null) {
@@ -1150,7 +1347,8 @@ public class MainActivity extends Activity implements SensorEventListener, Contr
             sensorManager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_GAME);
         }
         if (config.audioEnabled && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            audioReactor.start();
+            audioReactor.start(config.audioSource);
+            if (controlPanel != null) controlPanel.setAudioStatus(audioReactor.getActiveSourceLabel());
         }
         applyImmersive();
     }
@@ -1160,6 +1358,7 @@ public class MainActivity extends Activity implements SensorEventListener, Contr
         super.onPause();
         if (sensorManager != null) sensorManager.unregisterListener(this);
         audioReactor.stop();
+        if (controlPanel != null) controlPanel.setAudioStatus("Off");
         if (homeMenu != null) homeMenu.stop();
         if (timerOverlay != null) timerOverlay.stop();
         PresetStore.saveActiveState(this, config, fields);
